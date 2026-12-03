@@ -8,9 +8,10 @@
 #include <iomanip>
 #include <sstream>
 #include <stdexcept>
-#include <diagnostics_server.h>
 #include <utility>
 
+#if GBCLLR_DEVELOPMENT
+#include <diagnostics_server.h>
 class DesktopReview {
     std::filesystem::path root;
     uint64_t serial=0;
@@ -110,3 +111,16 @@ public:
         return changed;
     }
 };
+#else
+class DesktopReview {
+public:
+    const char* renderer_name=nullptr;
+    uint64_t lcd_gpu_draws=0,lcd_upload_bytes=0;
+    bool hold=false,wants_play=false;
+    uint8_t held_buttons=0;
+    explicit DesktopReview(bool) {}
+    bool active()const{return false;}
+    template<class Capture,class Reset,class Resize> bool poll(gbcllr::Machine&,uint32_t&,
+        bool&,bool,Capture,Reset,Resize){return false;}
+};
+#endif

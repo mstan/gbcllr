@@ -61,6 +61,7 @@ function(gbcllr_game manifest)
   endif()
   find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
   get_filename_component(compiler_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
+  set(GBCLLR_TITLE_MANIFEST "${manifest}" CACHE FILEPATH "Title-owned games.json" FORCE)
   add_subdirectory("${engine}" "${CMAKE_CURRENT_BINARY_DIR}/engine")
   add_custom_target(game-launchers ALL
     COMMAND "${Python3_EXECUTABLE}" "${engine}/tools/stage_game.py"

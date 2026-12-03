@@ -1,7 +1,7 @@
 # gbcllr
 
 Shared Game Boy and Game Boy Color recompilation engine. Game repositories pin
-an exact engine revision and keep their own identity, configuration and packaging.
+an exact engine revision and keep only their own identity, hooks, art and mods.
 
 The engine provides DMG/CGB machines, native instruction specialization,
 build-selected host services, native saves, current-build checkpoints, rewind,
@@ -14,19 +14,65 @@ Coverage depends on the selected cartridge and qualified system profile.
 git clone --recurse-submodules https://github.com/mstan/gbcllr.git
 ```
 
-Use a game consumer's supported build entry point to select its qualified HLE
-profile and native presentation services:
+The engine owns title generation, launcher, settings, input and packaging. A
+title's `games.json` supplies its supported original cartridge identities and
+presentation data. No title-local launcher, build script or CMake file is needed:
+
+```sh
+python gbcllr/tools/title.py --manifest games.json --rom red=/owned/red.gb --rom blue=/owned/blue.gb --build-dir build
+```
+
+Supply each variant declared in the manifest. These paths are build inputs;
+neither the original cartridge nor its path is included in the player package.
+The shared launcher's picker validates and remembers the player's cartridge.
+Normal offline startup uses the native post-boot provider and needs no boot ROM.
+
+`--quality quick` is the default for local work and owner review. Windows builds
+use MinGW and Ninja. `--quality optimized` selects Release and supported link-time
+optimization. Both use the same installed compiler cache. Development counters,
+rings and the local review listener exist only in quick builds; enabling counters
+does not arm capture. The visible Diagnostics recording mod has its own saved
+choice and remains available in player builds.
+
+The default `--execution HLE` selects native host services and generated opcode
+specialization. A missing or changed entry executes the linked interpreter,
+is counted and reported, and continues. This generated path is instruction
+specialization, not high-level game logic. Every app exit reports native and
+interpreted retired guest instructions and their comparable native percentage.
+`--execution LLE` is a deliberate reference build. `--execution QA_STOP_ON_MISS`
+is a quick-only investigation build; it is never a player release.
+
+Package from clean default-branch source with the exact committed engine pin:
+
+```sh
+python gbcllr/tools/package_game.py --manifest games.json --rom red=/owned/red.gb --rom blue=/owned/blue.gb --build-dir release-build --output dist
+```
+
+The packager builds optimized output itself and refuses quick or instrumented
+release trees. It includes the app, runtime dependencies, licensed presentation
+assets and mod plans, with no cartridge, firmware, saves or machine-local launch
+configuration. `--review` stages a quick candidate directory without creating a
+release ZIP. `--allow-different-engine` is limited to quick engine development.
+
+Existing consumers include:
 
 - [Pokemon Red and Blue](https://github.com/mstan/PokemonRedAndBlueRecomp)
 - [Pokemon Crystal](https://github.com/mstan/PokemonCrystalRecomp)
 
 The engine uses CMake, Ninja and Python 3.11 or later. Desktop builds use SDL2
-and OpenGL. Preserve the consumer's recorded engine and dependency revisions.
+and a native desktop renderer. Preserve the consumer's recorded engine and dependency revisions.
 
 Original cartridges remain read-only inputs. Generated guest code, firmware,
 native saves, local QA records and captures stay outside this source repository.
 Guarded loaded-cartridge and guest-RAM writes, runtime hooks and content overlays
 are supported operations; native saves remain separate from disposable states.
+
+Manifest format 2 requires a stable `id` declared in the title data, and adds
+optional `name`, `hooks` (title-owned source paths), and each variant's `mod`
+path to the existing `engine_revision`, `default` and
+`games` fields. Each variant declares `title`, `model` (`dmg` or `cgb`), `sha256`
+and `boxart`. All declared files stay within the title checkout. Metadata and
+generated instruction code are emitted only into the build tree.
 
 ## License
 

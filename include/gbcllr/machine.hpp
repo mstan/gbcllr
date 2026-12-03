@@ -19,7 +19,11 @@ struct ModContext;
 enum class Model { dmg, cgb };
 struct Options {
     Model model = Model::dmg;
+#if defined(GBCLLR_REFERENCE_BUILD) && GBCLLR_REFERENCE_BUILD
+    bool native = false;
+#else
     bool native = true;
+#endif
     bool sgb_service = false; // Preboot native protocol profile; display preferences are separate.
     // Fixed before execution. Connected sessions retain reference picture
     // timing until their native picture profile is separately qualified.
@@ -68,7 +72,7 @@ struct LinkCallbacks {
 // One owner/thread per instance. No process-global simulation state.
 class Machine {
 public:
-    static constexpr uint32_t snapshot_schema=13;
+    static constexpr uint32_t snapshot_schema=15;
     static constexpr uint32_t partial_snapshot_schema=snapshot_schema+1;
     Machine(std::span<const uint8_t> rom, Options options = {});
     ~Machine();

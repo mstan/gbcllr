@@ -1,6 +1,7 @@
 #include "desktop_ui.hpp"
 #include "desktop_lcd.hpp"
 #include <gbcllr/diagnostics.hpp>
+#include <gbcllr/execution_report.hpp>
 #ifdef RECOMP_LAUNCHER
 #include "desktop_mods.hpp"
 #endif
@@ -162,6 +163,9 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
     };
 #ifdef GBCLLR_NETPLAY
     std::unique_ptr<gbcllr::NetSession> net;
+    gbcllr::ExecutionExitReport execution_report(network_coop?"network-coop":"network-cable",[&] {
+        return net?net->execution_stats():std::vector<gbcllr::Stats>{};
+    },linked!=nullptr);
     if(linked) {
         auto options=linked->options;auto observe=options.present;auto observe_view=options.present_view;
         auto log=options.log;options.log=[&,log](const std::string& text){diagnostics.log(text);if(log)log(text);};

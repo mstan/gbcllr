@@ -74,8 +74,10 @@ def emit(rom, entries, lengths, handlers, prefix='llr'):
         # must be executed once, not fetched again or silently skipped.
         out += ['unexpected_opcode:',
                 'if (!executed) return 0;',
+                'if (!gb->llr_native_uncovered) { gb->llr_native_uncovered = true; gb->llr_uncovered_pc = gb->pc - 1; gb->llr_uncovered_opcode = opcode; gb->llr_uncovered_offset = gb->llr_fetch_offset; }',
+                '#if GBCLLR_STOP_ON_MISS', 'return executed;', '#else',
                 'opcodes[opcode](gb, opcode);', '++gb->llr_fallback_count;',
-                'flush_pending_cycles(gb);', 'return executed;', '}']
+                'flush_pending_cycles(gb);', 'return executed;', '#endif', '}']
     out += [f'static unsigned (*const {prefix}_blocks[])(GB_gameboy_t*, uint32_t, uint8_t) = {{',
             '0,']
     out += [f'{prefix}_block_{i},' for i in range(len(blocks))]

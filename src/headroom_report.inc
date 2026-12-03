@@ -23,7 +23,6 @@ std::string Machine::headroom_costs() const {
 void Machine::headroom_report(const std::string& prefix) const {
 #if GBCLLR_HEADROOM_COUNTERS
     if(prefix.empty())throw std::runtime_error("counter output prefix is empty");
-    if(!impl_->headroom_pc_count.empty())impl_->headroom_charge_pc();
     std::ofstream out(prefix+".txt");
     if(!out)throw std::runtime_error("cannot write counter report");
     out<<"layout "<<headroom_layout<<'\n';
@@ -31,13 +30,6 @@ void Machine::headroom_report(const std::string& prefix) const {
     auto c=impl_->headroom_snapshot();write("total",c);
     auto samples=c.frames/60,n=std::min<uint64_t>(samples,Impl::headroom_ring_capacity);
     for(auto i=samples-n;i<samples;++i)write("ring",impl_->headroom_ring[i%Impl::headroom_ring_capacity]);
-    if(!impl_->headroom_pc_count.empty()) {
-        std::ofstream pc(prefix+".pc.txt");
-        if(!pc)throw std::runtime_error("cannot write guest map");
-        pc<<"# slot count units8 (slot<rom_size: ROM offset; else rom_size+pc) rom_size="<<impl_->rom.size()<<'\n';
-        for(size_t i=0;i<impl_->headroom_pc_count.size();++i)
-            if(impl_->headroom_pc_count[i]||impl_->headroom_pc_units[i])pc<<i<<' '<<impl_->headroom_pc_count[i]<<' '<<impl_->headroom_pc_units[i]<<'\n';
-    }
 #else
     (void)prefix;throw std::runtime_error("operation counters disabled in this build");
 #endif
