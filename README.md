@@ -67,8 +67,9 @@ native saves, local QA records and captures stay outside this source repository.
 Guarded loaded-cartridge and guest-RAM writes, runtime hooks and content overlays
 are supported operations; native saves remain separate from disposable states.
 
-Manifest format 2 adds optional `id`, `name`, `hooks` (title-owned source paths),
-and each variant's `mod` path to the existing `engine_revision`, `default` and
+Manifest format 2 requires a stable `id` declared in the title data, and adds
+optional `name`, `hooks` (title-owned source paths), and each variant's `mod`
+path to the existing `engine_revision`, `default` and
 `games` fields. Each variant declares `title`, `model` (`dmg` or `cgb`), `sha256`
 and `boxart`. All declared files stay within the title checkout. Metadata and
 generated instruction code are emitted only into the build tree.

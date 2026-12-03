@@ -15,7 +15,7 @@ if(GBCLLR_TITLE_MANIFEST)
   endif()
 else()
   file(WRITE "${gbcllr_title_output}/title_config.inc"
-    "namespace { const gbcllr::TitleDefinition compiled_title{\"gbcllr\",\"Game Boy\",\"\",{}, {}}; }\n")
+    "namespace { const gbcllr::TitleDefinition compiled_title{\"gbcllr\",\"Game Boy\",\"\",{}}; }\n")
 endif()
 
 function(gbcllr_stage_title target)

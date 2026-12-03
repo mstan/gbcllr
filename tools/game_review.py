@@ -86,7 +86,6 @@ class ReviewGame:
         self.control=self.runtime/'control'/(case['id']+'-'+str(time.time_ns()));self.control.mkdir(parents=True)
         env=os.environ.copy();env['GBCLLR_REVIEW_DIR']=str(self.control)
         for name in ('SDL_AUDIODRIVER','SDL_VIDEODRIVER','GBCLLR_WINDOW_HIDDEN','LNG_TEST_HIDDEN','LNG_SCRIPT'):env.pop(name,None)
-        if os.name=='nt':env['PATH']='C:/msys64/mingw64/bin;'+env['PATH']
         if self.headless:env.update(SDL_VIDEODRIVER='dummy',SDL_AUDIODRIVER='dummy',SDL_RENDER_DRIVER='software')
         self.logs=[(self.control/'stdout.log').open('wb'),(self.control/'stderr.log').open('wb')]
         argv=[str(exe),'--rom',case['rom'],'--model',case['model'],'--window','--launcher','--profile',str(profile)]

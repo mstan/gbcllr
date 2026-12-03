@@ -18,9 +18,6 @@ Exact identities and imported paths are in `donors.lock.json`.
 - recomp-net, a pinned Git submodule under `third_party/recomp-net`, under its
   MIT `LICENSE`. The optional connected host uses its LAN input transport,
   capability/profile setup, rollback driver and confirmed-state protocol.
-  The pin includes a paused-confirmation correction: polling publishes an
-  already-agreed hash-chain frontier even when no new guest frame runs. A
-  reached hold also waits for its final digest before announcing a drain.
 - recomp-ui, a pinned Git submodule under `third_party/recomp-ui`, under its
   MIT `LICENSE`, supplies the shared setup/settings/input launcher and runtime
   menu, bundled Dear ImGui and licensed fonts/assets. Its pin includes the

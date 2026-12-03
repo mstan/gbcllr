@@ -239,7 +239,10 @@ foreach(title RANGE 1 5)
 endforeach()
 target_sources(gbcllr PRIVATE ${megaman_sources})
 target_sources(gbcllr PRIVATE src/title.cpp ${GBCLLR_TITLE_HOOKS})
-target_include_directories(gbcllr PRIVATE "${gbcllr_title_output}" "${GBCLLR_TITLE_ROOT}")
+target_include_directories(gbcllr PRIVATE "${gbcllr_title_output}")
+if(GBCLLR_TITLE_ROOT)
+  target_include_directories(gbcllr PRIVATE "${GBCLLR_TITLE_ROOT}")
+endif()
 set(mm5_asset_files)
 string(REPEAT "0" 64 mm5_asset_id)
 if(GBCLLR_MM5_DX_DATA)
@@ -488,11 +491,19 @@ if(GBCLLR_NETPLAY)
   # The first qualified profile is deliberately conservative: source, native
   # discovery inputs, compiler/ABI and simulation build settings must agree.
   # Cross-configuration qualification can introduce a separate profile later.
-  set(net_identity "gbcllr-net-v1;recomp-net-41724abd94ab794a6749ba8658f110b565d966f9;${GBCLLR_NATIVE_BLOCKS};${GBCLLR_CABLE_BUS_BATCHES};${GBCLLR_PORTABLE_CABLE};${GBCLLR_UCONTEXT_CABLE};${GBCLLR_FCONTEXT_CABLE};${CMAKE_BUILD_TYPE};${CMAKE_C_FLAGS};${CMAKE_CXX_FLAGS};${CMAKE_C_FLAGS_RELEASE};${CMAKE_CXX_FLAGS_RELEASE};${cartridge_symbol_roms};")
+  find_package(Git REQUIRED)
+  execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${CMAKE_CURRENT_SOURCE_DIR}"
+    ls-tree HEAD -- third_party/recomp-net
+    OUTPUT_VARIABLE gbcllr_net_gitlink OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+  if(NOT gbcllr_net_gitlink MATCHES "^160000 commit ([0-9a-f]+)")
+    message(FATAL_ERROR "Cannot identify the committed recomp-net dependency")
+  endif()
+  set(gbcllr_net_revision "${CMAKE_MATCH_1}")
+  set(net_identity "gbcllr-net-v1;recomp-net-${gbcllr_net_revision};${GBCLLR_NATIVE_BLOCKS};${GBCLLR_CABLE_BUS_BATCHES};${GBCLLR_PORTABLE_CABLE};${GBCLLR_UCONTEXT_CABLE};${GBCLLR_FCONTEXT_CABLE};${CMAKE_BUILD_TYPE};${CMAKE_C_FLAGS};${CMAKE_CXX_FLAGS};${CMAKE_C_FLAGS_RELEASE};${CMAKE_CXX_FLAGS_RELEASE};${cartridge_symbol_roms};")
   # This separately selected namespace retains source, generation inputs and
   # simulation flags. Its qualified host contexts and compiler ABIs are local
   # implementations; their native checkpoint envelopes remain local as well.
-  set(net_sim_identity "gbcllr-x64-gcc13_15-cycle-v3;recomp-net-41724abd94ab794a6749ba8658f110b565d966f9;${GBCLLR_NATIVE_BLOCKS};${GBCLLR_CABLE_BUS_BATCHES};${CMAKE_BUILD_TYPE};${CMAKE_C_FLAGS};${CMAKE_CXX_FLAGS};${CMAKE_C_FLAGS_RELEASE};${CMAKE_CXX_FLAGS_RELEASE};${cartridge_symbol_roms};")
+  set(net_sim_identity "gbcllr-x64-gcc13_15-cycle-v3;recomp-net-${gbcllr_net_revision};${GBCLLR_NATIVE_BLOCKS};${GBCLLR_CABLE_BUS_BATCHES};${CMAKE_BUILD_TYPE};${CMAKE_C_FLAGS};${CMAKE_CXX_FLAGS};${CMAKE_C_FLAGS_RELEASE};${CMAKE_CXX_FLAGS_RELEASE};${cartridge_symbol_roms};")
   string(APPEND net_identity "oracle-gfx-data:${GBCLLR_ORACLE_GFX_DATA};oracle-shared-owner:${GBCLLR_ORACLE_SHARED_OWNER};")
   string(APPEND net_sim_identity "oracle-gfx-data:${GBCLLR_ORACLE_GFX_DATA};oracle-shared-owner:${GBCLLR_ORACLE_SHARED_OWNER};")
   string(APPEND net_identity "cable-event-horizons:${GBCLLR_CABLE_EVENT_HORIZONS};")

@@ -1650,7 +1650,7 @@ unsigned GB_native_stat_poll_wait(GB_gameboy_t *gb)
         gb->update_input_hint_callback || gb->sgb ||
         (gb->interrupt_enable & 0x10) || (gb->interrupt_enable & gb->io_registers[GB_IO_IF] & 0x1f) ||
         (gb->io_registers[GB_IO_SC] & 0x80) || !(gb->io_registers[GB_IO_STAT] & 2) ||
-        gb->cartridge_type->mbc_type == GB_CAMERA || gb->llr_headroom_irq) return 0;
+        gb->cartridge_type->mbc_type == GB_CAMERA) return 0;
     uint16_t start = gb->pc - 1;
     uint32_t offset = llr_rom_offset(gb, start);
     static const uint8_t operation[] = {0xf0, 0x41, 0xe6, 0x02, 0x20, 0xfa};
@@ -1759,7 +1759,7 @@ void GB_cpu_run(GB_gameboy_t *gb)
     
     /* Call interrupt */
     else if (unlikely(effective_ime && interrupt_queue)) {
-        HR_COUNT(gb->llr_headroom.cpu_irq++; if (gb->llr_headroom_irq) gb->llr_headroom_irq(gb));
+        HR_COUNT(gb->llr_headroom.cpu_irq++);
         gb->halted = false;
         if (gb->hdma_on_hblank && (gb->io_registers[GB_IO_STAT] & 3) == 0 && gb->allow_hdma_on_wake) {
             gb->hdma_on = true;

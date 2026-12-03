@@ -56,7 +56,7 @@ def package(args):
         raise ValueError('Frozen cartridge-derived asset headers cannot be shipped; use runtime extraction')
     suffix = '.exe' if os.name == 'nt' else ''
     exe = build_dir / ('gbcllr-run' + suffix)
-    root = args.output.resolve() / data.get('id', args.manifest.resolve().parent.name)
+    root = args.output.resolve() / (data['id'] + ('-review' if args.review else ''))
     root.mkdir(parents=True, exist_ok=False)
     shutil.copy2(exe, root / exe.name)
     if os.name == 'nt':
@@ -104,6 +104,8 @@ def package(args):
                 shutil.copytree(source, licenses / package_name)
     (root / 'README.txt').write_text(
         data.get('name', data['games'][data['default']]['title']) + '\n\n'
+        + ('Development review build (quick quality).\n\n' if args.review else '')
+        +
         'Open ' + exe.name + '. Select your original cartridge when asked, then choose Play.\n'
         'The launcher remembers your cartridge and keeps game progress in your user profile.\n'
         'This package contains no cartridge, boot ROM, saves or personal settings.\n'

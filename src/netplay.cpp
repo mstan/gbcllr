@@ -9,7 +9,6 @@
 #include "gen2_native_mods.hpp"
 #include <algorithm>
 #include <bit>
-#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
@@ -137,15 +136,6 @@ struct NetSession::Impl {
     uint64_t presented_until=0; // Host-only; rewinds never make heard frames new.
     std::vector<uint8_t> cached;
     RNetRbDigestParts digest{};
-    // One opt-in, host-only phase sample; inclusive poll time is reported
-    // separately from the non-overlapping execution/cache/copy/load phases.
-    bool phase_sample=std::getenv("GBCLLR_NET_PHASE_SAMPLE")!=nullptr;
-    std::array<double,5> phase_seconds{};
-    struct PhaseSample {
-        Impl& owner;unsigned phase;std::chrono::steady_clock::time_point start{};
-        PhaseSample(Impl& x,unsigned p):owner(x),phase(p) {if(x.phase_sample)start=std::chrono::steady_clock::now();}
-        ~PhaseSample(){if(owner.phase_sample)owner.phase_seconds[phase]+=std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();}
-    };
 
     Impl(std::array<std::vector<uint8_t>,2> images,std::array<Options,2> mo,NetOptions no):
         roms(std::move(images)),machines(std::move(mo)),options(std::move(no)) {
@@ -247,8 +237,6 @@ struct NetSession::Impl {
         owner=this;
     }
     ~Impl() {
-        if(phase_sample)std::cerr<<"gbcllr phase seconds: execute="<<phase_seconds[0]<<" cache="<<phase_seconds[1]
-            <<" snapshot_copy="<<phase_seconds[2]<<" restore="<<phase_seconds[3]<<" poll_inclusive="<<phase_seconds[4]<<'\n';
         if(started)rnet_rb_driver_shutdown(driver.get());
         if(session)rnet_session_send_bye(session.get());
         if(owner==this)owner=nullptr;
@@ -273,7 +261,6 @@ struct NetSession::Impl {
     }
     void cache() {
         if(!cached.empty())return;
-        PhaseSample sample(*this,1);
         cached=coop?world->snapshot():cable->snapshot();
         auto projected=canonical?(coop?world->simulation_snapshot():simulation_state(cached,false)):std::vector<uint8_t>{};
         std::span<const uint8_t> compared=canonical?std::span<const uint8_t>(projected):std::span<const uint8_t>(cached);
@@ -285,12 +272,11 @@ struct NetSession::Impl {
     }
     static int save(void* p,uint32_t t) noexcept {return guard(p,[&](Impl& x){
         if(t!=x.tick)throw std::runtime_error("snapshot tick differs from connected simulation");
-        x.cache();PhaseSample sample(x,2);auto data=static_cast<uint8_t*>(std::malloc(x.cached.size()));
+        x.cache();auto data=static_cast<uint8_t*>(std::malloc(x.cached.size()));
         if(!data)throw std::bad_alloc();std::memcpy(data,x.cached.data(),x.cached.size());
         if(!rbe_snap_ring_store(x.ring.get(),t,data,x.cached.size())) {std::free(data);throw std::runtime_error("network snapshot store failed");}
     });}
     static int load(void* p,uint32_t t) noexcept {return guard(p,[&](Impl& x){
-        PhaseSample sample(x,3);
         size_t n=0;auto data=rbe_snap_ring_peek(x.ring.get(),t,&n);std::string why;
         if(!data||!(x.coop?x.world->restore({data,n},why):x.cable->restore({data,n},why)))throw std::runtime_error("network snapshot restore failed: "+why);
         x.tick=t;x.cached.clear();if(x.coop)x.world->take_audio();else for(unsigned i=0;i<2;++i)x.cable->machine(i).take_audio();
@@ -349,7 +335,6 @@ struct NetSession::Impl {
         rnet_session_state_finish(binding,0);return true;
     }
     bool poll() {
-        PhaseSample sample(*this,4);
         if(options.pump_transport)options.pump_transport(binding);
         rnet_session_pump(binding);
         if(!error.empty())throw std::runtime_error(error);
@@ -375,7 +360,7 @@ struct NetSession::Impl {
         if(q==RNET_RB_QUIESCE_NONE&&rnet_session_peer_disconnected(binding,5000))throw std::runtime_error("network peer disconnected");
         if(admitted==RNET_RB_ADMIT_STALL)return false;
         uint32_t frame=tick;bool present=!resim&&uint64_t(frame)>=presented_until&&(bool(options.present)||bool(options.present_view));
-        {PhaseSample execute(*this,0);if(coop)world->run_frame(buttons[0],buttons[1]);else cable->run_frame(buttons[0].buttons,buttons[1].buttons);}
+        if(coop)world->run_frame(buttons[0],buttons[1]);else cable->run_frame(buttons[0].buttons,buttons[1].buttons);
         std::vector<int16_t> local_audio;
         if(coop){auto samples=world->take_audio();if(present)local_audio=std::move(samples);}
         else for(unsigned i=0;i<2;++i) {

@@ -1,6 +1,7 @@
 #include "../src/desktop_mods.hpp"
 #include "../src/megaman_titles.hpp"
 #include "../src/native_mods.hpp"
+#include <gbcllr/title.hpp>
 #include <cstring>
 #include <iostream>
 #include <stdexcept>
@@ -42,7 +43,8 @@ int main(int argc,char** argv){try{
   check(seen_weapon&&seen_smooth&&seen_flicker&&seen_dx,"independent title settings or DX credit missing");
   check(provider.feature_enable(provider.ctx,c.package->id.c_str(),"no-flicker",0)&&!c.no_flicker&&c.smooth_gameplay,"flicker control changed CPU preference");
   check(provider.feature_enable(provider.ctx,c.dx_package->id.c_str(),"dx-color",1)&&c.colorization,"DX feature did not enable independently");
-  check(desktop_title(std::string(title.sha256))==title.name,"clean title name missing");
+  auto declared=title_variant(title.sha256);
+  check(desktop_title(std::string(title.sha256))==(declared?declared->title:title_definition().name),"manifest or generic title name missing");
  }
  std::cout<<"Five-title native identity, defaults, independent mods and DX attribution pass\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

@@ -24,14 +24,16 @@ class RecompilerTest(unittest.TestCase):
             generated=(root/'llr_program.inc').read_text()
             names=set(re.findall(r'static void llr_op_[0-9a-f]+\(GB_gameboy_t \*gb\) \{ (\w+)\(',generated))
             harness='''#include <stdint.h>
+#include <stddef.h>
 #define GBCLLR_NATIVE_WAIT 1
 #define GBCLLR_FRAME_AUDIO 1
-typedef struct {unsigned ordinary,calls,retired;} GB_gameboy_t;
+typedef struct {unsigned ordinary,calls,retired; const uint8_t *llr_original_rom; size_t llr_original_rom_size;} GB_gameboy_t;
 static unsigned GB_native_stat_poll_wait(GB_gameboy_t *g){g->calls++;return g->retired;}
 '''
             harness+='\n'.join('static void '+n+'(GB_gameboy_t *g,uint8_t op){(void)op;g->ordinary++;}' for n in names)
             harness+='''\n#include "llr_program.inc"
-int main(void){GB_gameboy_t g={0,0,9};
+int main(void){static const uint8_t original[32768]={[256]=0xf0};
+GB_gameboy_t g={.retired=9,.llr_original_rom=original,.llr_original_rom_size=sizeof original};
 if(llr_native_dispatch(&g,256,0xf0)!=9||g.calls!=1||g.ordinary)return 1;
 g.retired=0;if(llr_native_dispatch(&g,256,0xf0)!=1||g.calls!=2||g.ordinary!=1)return 2;
 if(llr_native_dispatch(&g,256,0xe6)||llr_native_dispatch(&g,257,0xf0)||g.calls!=2)return 3;
@@ -53,7 +55,8 @@ return 0;}
             meta=r.generate(rom,{0x100},pathlib.Path(d))
             source=(pathlib.Path(d)/'llr_program.inc').read_text()
             self.assertEqual(meta['native_entries'],2)
-            self.assertIn('llr_map[offset] != (unsigned)opcode + 1',source)
+            self.assertIn('llr_entries[offset / 8] & (1u << (offset % 8))',source)
+            self.assertIn('gb->llr_original_rom[offset] != opcode',source)
             self.assertIn('ld_hr_d8(gb, 0x3e)',source)
             self.assertNotIn('0x12);',source) # immediates remain timed bus reads
     def test_blocks_exit_at_control_flow_and_cover_entry_sites(self):
@@ -93,8 +96,10 @@ return 0;}
                     {hashlib.sha256(a).hexdigest():0,digest:2})
                 index=0 if primary=='b' else 1
                 source=(output/f'cart_{index}/llr_program.inc').read_text()
-                self.assertIn('[16896] = 13,',source) # additional ROM's INC C
-                self.assertNotIn('[16640] = 5,',source) # primary's INC B stays isolated
+                bitmap=re.search(r'_entries\[\d+\] = \{([^}]+)\}',source).group(1)
+                bitmap=bytes(int(value) for value in re.findall(r'\d+',bitmap))
+                self.assertTrue(bitmap[16896//8] & (1 << (16896%8))) # additional ROM's INC C
+                self.assertFalse(bitmap[16640//8] & (1 << (16640%8))) # primary's INC B stays isolated
             for bindings,message in [(['0'*64+'='+str(symbols)],'does not match'),
                     ([digest+'='+str(symbols)]*2,'duplicate cartridge symbol binding')]:
                 output=root/'rejected'
@@ -113,9 +118,13 @@ return 0;}
         harness=r'''
 #include <stdint.h>
 #include <stdbool.h>
+#include <stddef.h>
 #define noinline
 typedef struct { unsigned llr_program_index, llr_chained_count, llr_fallback_count;
-                 bool vblank_just_occured; unsigned r[3]; } GB_gameboy_t;
+                 bool vblank_just_occured, llr_native_uncovered; unsigned r[3];
+                 const uint8_t *llr_original_rom; size_t llr_original_rom_size;
+                 uint16_t pc, llr_uncovered_pc; uint8_t llr_uncovered_opcode;
+                 uint32_t llr_fetch_offset, llr_uncovered_offset; } GB_gameboy_t;
 static void inc_hr(GB_gameboy_t *gb, uint8_t op) { (void)op; ++gb->r[0]; }
 static void inc_lr(GB_gameboy_t *gb, uint8_t op) { (void)op; ++gb->r[1]; }
 static void ret(GB_gameboy_t *gb, uint8_t op) { (void)op; ++gb->r[2]; }
@@ -128,11 +137,13 @@ static uint8_t llr_fetch_opcode(GB_gameboy_t *gb) { (void)gb; return 0; }
 static void (*opcodes[256])(GB_gameboy_t*,uint8_t);
 #include "llr_program.inc"
 int main(void) {
-    GB_gameboy_t gb={0};
+    static const uint8_t original_a[32768]={[0x100]=0x04,[0x101]=0xc9};
+    static const uint8_t original_b[32768]={[0x200]=0x0c,[0x201]=0xc9};
+    GB_gameboy_t gb={.llr_original_rom=original_a,.llr_original_rom_size=sizeof original_a};
     if (llr_native_dispatch(&gb,0x100,0x04)!=1 || gb.r[0]!=1) return 1;
     if (llr_native_dispatch(&gb,0x200,0x0c) || gb.r[1]) return 2;
     if (llr_native_dispatch(&gb,0x100,0x0c) || gb.r[0]!=1) return 3;
-    gb.llr_program_index=1;
+    gb.llr_program_index=1;gb.llr_original_rom=original_b;
     if (llr_native_dispatch(&gb,0x200,0x0c)!=1 || gb.r[1]!=1) return 4;
     if (llr_native_dispatch(&gb,0x100,0x04) || gb.r[0]!=1) return 5;
     gb.llr_program_index=2;

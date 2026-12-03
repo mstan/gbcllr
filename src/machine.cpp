@@ -572,7 +572,7 @@ template<bool SingleInstruction> void Machine::execute_until(uint64_t deadline) 
     // The whole operation retains every timed fetch/read observer. Pausing,
     // tracing and per-PC profiling keep their ordinary scheduling boundary.
     impl_->gb.llr_native_poll_allowed=impl_->gb.llr_native_wait_allowed&&!impl_->tracing&&!impl_->sgb&&
-        !impl_->mods.uses_oracle_cpu_service()&&impl_->headroom_pc_count.empty();
+        !impl_->mods.uses_oracle_cpu_service();
 #endif
     while(impl_->ticks<deadline) {
         if(impl_->applying_plan)throw std::runtime_error("execution during mod activation");
@@ -794,9 +794,6 @@ bool Machine::restore_state(std::span<const uint8_t> data,std::string& error,boo
         staged->trace=impl_->trace;
         staged->gb.llr_headroom=impl_->gb.llr_headroom;
         staged->headroom_ring=std::move(impl_->headroom_ring);
-        staged->headroom_pc_count=std::move(impl_->headroom_pc_count);
-        staged->headroom_pc_units=std::move(impl_->headroom_pc_units);
-        staged->headroom_pc_valid=false;
         staged->gb.llr_native_count=impl_->gb.llr_native_count;
         staged->gb.llr_fallback_count=impl_->gb.llr_fallback_count;
         staged->gb.llr_chained_count=impl_->gb.llr_chained_count;

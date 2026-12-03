@@ -116,6 +116,12 @@ std::string desktop_title(const std::string& sha) {
     return std::string(gbcllr::title_definition().name);
 }
 namespace {
+std::filesystem::path profile_path(const std::filesystem::path& supplied,std::string_view identity) {
+    if(!supplied.empty())return std::filesystem::absolute(supplied);
+    char* base=SDL_GetPrefPath("RetroPortingToolKit","gbcllr");
+    if(!base)throw std::runtime_error(SDL_GetError());
+    auto result=std::filesystem::path(base)/identity;SDL_free(base);return result;
+}
 std::vector<gbcllr::NativeFeature> selected_features(const DesktopConfig& c) {
     if(!c.package||!c.session_mods)return {};
     auto f=c.package->feature;
@@ -199,11 +205,18 @@ bool desktop_prepare(DesktopConfig& c,std::filesystem::path& rom,std::filesystem
     save=*c.save_override; // A previously resolved default is not a CLI override.
     const bool explicit_save=!save.empty();
     auto select_other_rom=[&](const std::filesystem::path& selected,bool show_again) {
+        const auto selected_path=selected; // The caller may pass c.rom, which reset destroys.
         const auto original_save=*c.save_override;
         const auto package_override=c.package_override;
         const bool link_lobby=c.link_lobby_requested;
+        const auto lobby=c.net_lobby;
+        const auto controller=c.gamepad_instance,partner=c.partner_instance;
+        const bool model_consumed=c.sgb_cli_consumed;
+        const auto explicit_model=c.original_explicit_model;
         c=DesktopConfig{};c.package_override=package_override;c.link_lobby_requested=link_lobby;
-        rom=selected;save=original_save;
+        c.net_lobby=lobby;c.gamepad_instance=controller;c.partner_instance=partner;
+        c.sgb_cli_consumed=model_consumed;c.original_explicit_model=explicit_model;
+        rom=selected_path;save=original_save;
         return desktop_prepare(c,rom,boot,save,profile,show_again,force,model_explicit,options);
     };
     std::string identity;
@@ -214,10 +227,7 @@ bool desktop_prepare(DesktopConfig& c,std::filesystem::path& rom,std::filesystem
         bool compiled=false;for(unsigned i=0;i<GBCLLR_PROGRAM_COUNT;++i)compiled|=identity==gbcllr_program_sha256[i];
         if(!compiled)throw std::runtime_error("this build does not include the selected cartridge");
     }
-    if(profile.empty()) {
-        char* base=SDL_GetPrefPath("RetroPortingToolKit","gbcllr");
-        if(!base)throw std::runtime_error(SDL_GetError());c.profile=std::filesystem::path(base)/identity;SDL_free(base);
-    } else c.profile=std::filesystem::absolute(profile);
+    c.profile=profile_path(profile,identity);
     std::filesystem::create_directories(c.profile);c.load();
     if(rom.empty()&&!c.rom.empty()&&std::filesystem::is_regular_file(c.rom)) {
         const auto cached=gbcllr::sha256(gbcllr::read_file(c.rom));
@@ -332,7 +342,7 @@ bool desktop_prepare(DesktopConfig& c,std::filesystem::path& rom,std::filesystem
             bool included=false;
             for(unsigned i=0;i<GBCLLR_PROGRAM_COUNT;++i)included|=variant.sha256==gbcllr_program_sha256[i];
             revisions.push_back({variant.title.data(),variant.sha256.data(),nullptr,nullptr,included?1:0,
-                included?nullptr:"This variant is not included in this build."});
+                included?nullptr:"Not available in this app."});
         }
         if(revisions.empty())revisions.push_back({title.c_str(),identity.c_str(),nullptr,nullptr,1,nullptr});
         gi.rom_revisions=revisions.data();gi.num_rom_revisions=int(revisions.size());gi.needs_setup=1;
@@ -353,9 +363,20 @@ bool desktop_prepare(DesktopConfig& c,std::filesystem::path& rom,std::filesystem
         if(c.sgb_requested==launcher_sgb||std::string(s.bios_path)!=launcher_boot){if(c.sgb_requested)c.sgb_boot=s.bios_path;else c.boot=s.bios_path;}
         std::copy_n(s.player_key_bind[0],10,c.keys.begin());std::copy_n(s.player_pad_bind[0],10,c.pads.begin());
         std::copy_n(s.assist_key_bind,4,c.shortcut_keys.begin());std::copy_n(s.assist_pad_bind,4,c.shortcut_pads.begin());
-        if(result==0)c.rom=selected;c.persist();if(result!=0)return false;
-        if(gbcllr::sha256(gbcllr::read_file(c.rom))!=identity)
-            return select_other_rom(c.rom,false);
+        if(result!=0){c.persist();return false;}
+        c.rom=selected;
+        const auto selected_identity=gbcllr::sha256(gbcllr::read_file(c.rom));
+        const bool changed_variant=selected_identity!=identity;
+        if(changed_variant) {
+            bool compiled=false;
+            for(unsigned i=0;i<GBCLLR_PROGRAM_COUNT;++i)compiled|=selected_identity==gbcllr_program_sha256[i];
+            if(options.native&&!compiled)throw std::runtime_error("Not available in this app.");
+            // Carry this launcher's choices to the selected cartridge. Native
+            // progress is a different file and is never copied or overwritten.
+            c.profile=profile_path(profile,selected_identity);
+            std::filesystem::create_directories(c.profile);c.persist();
+            if(!select_other_rom(c.rom,false))return false;
+        } else c.persist();
 #ifdef GBCLLR_NETPLAY
         if(s.netplay_launch.enabled) {
             try {desktop_net_launch(c,s.netplay_launch,options,save);c.link_error.clear();}
@@ -363,6 +384,7 @@ bool desktop_prepare(DesktopConfig& c,std::filesystem::path& rom,std::filesystem
         }
 #endif
         c.link_lobby_requested=false;
+        if(changed_variant)return true; // The selected profile has already resolved its services/mods/save.
     }
 #else
     (void)show;(void)force;

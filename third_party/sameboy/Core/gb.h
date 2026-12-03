@@ -665,7 +665,6 @@ struct GB_gameboy_internal_s {
         /* gbcllr host integration; excluded from guest state. */
         uint64_t llr_reset_seed;
         GB_headroom_counters_t llr_headroom;
-        void (*llr_headroom_irq)(GB_gameboy_t *);
         void *llr_audio_frame;
         GB_audio_costs_t llr_audio_costs;
         GB_wait_costs_t llr_wait_costs;

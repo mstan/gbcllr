@@ -14,8 +14,9 @@ def load_title(path):
     path=Path(path).resolve()
     data=json.loads(path.read_text(encoding='utf-8-sig'))
     if data.get('format',1) not in (1,2):raise ValueError('Unsupported title manifest format')
-    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]*',data.get('id',path.parent.name)):
-        raise ValueError('Invalid title identity')
+    identity=data.get('id')
+    if not isinstance(identity,str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]*',identity):
+        raise ValueError('Title manifest requires a stable id using letters, digits, hyphens or underscores')
     games=data.get('games',{})
     if not games or data.get('default') not in games:raise ValueError('Title has no valid default variant')
     for key,game in games.items():
@@ -26,8 +27,6 @@ def load_title(path):
         title_file(path.parent,game['boxart'])
         if game.get('mod'):title_file(path.parent,game['mod'])
     for source in data.get('hooks',[]):title_file(path.parent,source)
-    for name in data.get('legacy_saves',[]):
-        if Path(name).name!=name or '/' in name or '\\' in name:raise ValueError('Legacy save names must be filenames')
     return path,data
 
 def cmake_quote(text):
@@ -50,14 +49,10 @@ def emit(manifest,output):
         variants.append('    {'+','.join(strings(item) for item in [key,game['title'],game['sha256'],art,package])+','+('true' if game['model']=='cgb' else 'false')+'},')
         covers.append((str(title_file(path.parent,game['boxart'])),art))
         if game.get('mod'):mods.append((str(title_file(path.parent,game['mod'])),package))
-    identity=data.get('id',path.parent.name)
+    identity=data['id']
     title=data.get('name',data['games'][data['default']]['title'])
     text=['namespace {','constexpr gbcllr::TitleVariant title_variants[] = {',*variants,'};']
-    if data.get('legacy_saves'):
-        text+=['constexpr std::string_view title_legacy_saves[] = {',
-               *['    '+strings(name)+',' for name in data['legacy_saves']],'};']
-    text+=['const gbcllr::TitleDefinition compiled_title{'+','.join(strings(item) for item in [identity,title,data['default']])+',title_variants,'+
-           ('std::span<const std::string_view>(title_legacy_saves)' if data.get('legacy_saves') else '{}')+'};','}']
+    text+=['const gbcllr::TitleDefinition compiled_title{'+','.join(strings(item) for item in [identity,title,data['default']])+',title_variants};','}']
     write_changed(output/'title_config.inc','\n'.join(text)+'\n')
     lines=['# Generated title metadata. Do not commit.']
     for name,values in [('GBCLLR_TITLE_HOOKS',[str(title_file(path.parent,item)) for item in data.get('hooks',[])]),

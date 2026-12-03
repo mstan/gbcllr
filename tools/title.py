@@ -38,11 +38,7 @@ def on_default(root):
 
 
 def executable(name, windows_name=None):
-    if os.name == 'nt' and windows_name:
-        installed = Path('C:/msys64/mingw64/bin') / windows_name
-        if installed.is_file():
-            return str(installed)
-    found = shutil.which(name)
+    found = shutil.which(windows_name if os.name == 'nt' and windows_name else name)
     if not found:
         raise ValueError(f'Build tool is not installed: {name}')
     return found
@@ -98,7 +94,7 @@ def build(args):
                  '-DCMAKE_CXX_COMPILER=' + executable('g++', 'g++.exe')]
     run(argv)
     run([cmake, '--build', build_dir, '--target', 'gbcllr-run', '--parallel', str(args.jobs)])
-    record = dict(title=data.get('id', manifest.parent.name), quality=args.quality,
+    record = dict(title=data['id'], quality=args.quality,
                   execution=args.execution, engine=actual,
                   engine_dirty=bool(git(ENGINE, 'status', '--porcelain', '--untracked-files=normal')),
                   title_source=git(manifest.parent, 'rev-parse', 'HEAD'),

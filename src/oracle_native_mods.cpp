@@ -682,21 +682,11 @@ struct OracleNativeMods::Impl {
        effect_return=context.wram[r.sp-0xc000]|(unsigned(context.wram[r.sp+1-0xc000])<<8);effect_sp=r.sp;stops.set(effect_return);collecting=true;
       }
      }
-     if(cold&&status.pc==(variant?0x64e:0x672)&&status.rom_bank==0)if(auto* directory=std::getenv("ORACLE_GFX_FIXTURES")) {
-      static unsigned fixture=0;write_file_atomic(std::filesystem::path(directory)/(std::to_string(fixture++)+".state"),guest->snapshot());
-     }
-     if(cold&&status.pc==(variant?0x7da:0x7fe)&&status.rom_bank==0)if(auto* directory=std::getenv("ORACLE_LAYOUT_FIXTURES")) {
-      static unsigned fixture=0;write_file_atomic(std::filesystem::path(directory)/(std::to_string(fixture++)+".state"),guest->snapshot());
-     }
 #if GBCLLR_ORACLE_GFX_DATA
      unsigned memory_entry=variant?0x451:0x475,gfx_entry=variant?0x64e:0x672,layout_entry=variant?0x7da:0x7fe;
      bool memory=status.pc==memory_entry||status.pc==memory_entry+1;
-     if(cold&&(memory||status.pc==gfx_entry||(status.pc==layout_entry&&!std::getenv("ORACLE_LAYOUT_FIXTURES")))&&status.rom_bank==0) {
+     if(cold&&(memory||status.pc==gfx_entry||status.pc==layout_entry)&&status.rom_bank==0) {
       auto context=guest->presentation_context();OracleGraphicsData data;auto banks=guest->presentation_banks();
-      if(memory)if(auto* directory=std::getenv("ORACLE_MEMORY_FIXTURES")) {
-       bool extent=r.bc&&((r.hl>=0x8000&&unsigned(r.hl)+r.bc<=0xa000)||(r.hl>=0xd000&&unsigned(r.hl)+r.bc<=0xe000));
-       if(extent&&!(context.ppu->lcdc&128)){static unsigned fixture=0;write_file_atomic(std::filesystem::path(directory)/(std::to_string(fixture++)+".state"),guest->snapshot());}
-      }
       if(memory?oracle_memory_data(context,r,banks[1],data):status.pc==gfx_entry?oracle_graphics_data(context,r,data):oracle_layout_data(context,r,data)) {
        unsigned base=data.video?0x8000:0xd000;
        auto* target=data.video?const_cast<uint8_t*>(context.vram)+data.bank_selector*8192:
@@ -776,8 +766,6 @@ struct OracleNativeMods::Impl {
     return drain()&&call(variant?0xd76:0xd9a,0)&&call(variant?0x1a37:0x1a71,0)&&drain()&&palettes();
    }
    if(!call(first_entry,1,true)||!drain())return false;
-   if(cold)if(auto* directory=std::getenv("ORACLE_COLD_FIXTURES"))if(auto* selected=std::getenv("ORACLE_COLD_FIXTURE_ROOM"))
-    if(guest->presentation_context().wram[b.room-0xc000]==std::strtoul(selected,nullptr,0))write_file_atomic(std::filesystem::path(directory)/"loaded.state",guest->snapshot());
    if(!call(variant?0x2e86:0x2ea5,1)||!drain()||
       !call(variant?0x3b0a:0x3b36,1)||!drain())return false;
    bool ready=false;
@@ -995,10 +983,6 @@ struct OracleNativeMods::Impl {
   auto c=guest->presentation_context();auto* r=const_cast<uint8_t*>(c.wram);
   if(mounted(r)){r[0x1100]=0;r[0x1001]=0;r[b.group-1-0xc000]=0xd0;}
   clear_private_follower(r);
-  const char* fixtures=std::getenv("ORACLE_COLD_FIXTURES");const char* selected=std::getenv("ORACLE_COLD_FIXTURE_ROOM");
-  bool record=fixtures&&selected&&std::strtoul(selected,nullptr,0)==id;
-  auto save=[&](const char* name){if(record)write_file_atomic(std::filesystem::path(fixtures)/name,guest->snapshot());};
-  save("before.state");
   std::array<uint8_t,0x500> progress;std::copy_n(c.wram+0x600,progress.size(),progress.begin());
   std::vector<uint8_t> battery;if(c.eram&&c.eram_size)battery.assign(c.eram,c.eram+c.eram_size);
   unsigned modifier=c.wram[b.room+2-0xc000];
@@ -1014,7 +998,6 @@ struct OracleNativeMods::Impl {
   }
   if(!entering)return false;
   c=guest->presentation_context();auto registers=guest->debug_registers();unsigned sp=registers.sp;
-  save("caller.state");
   if(sp!=0xc21e||c.hram[variant?0x1c:0x1e]!=0xe8)return false;
   unsigned parent=c.wram[sp-0xc000]|(unsigned(c.wram[sp+1-0xc000])<<8);
   if(parent!=(variant?0x326b:0x33c4))return false; // Original main-thread loadingRoom caller.
@@ -1024,10 +1007,9 @@ struct OracleNativeMods::Impl {
   // original persistent inputs; keep the actual native stack/bank/thread and
   // reject any new persistent effects produced by the loader itself below.
   std::copy(progress.begin(),progress.end(),const_cast<uint8_t*>(c.wram)+0x600);
-  save("input.state");
   auto lcdc=c.ppu->lcdc;std::array<uint8_t,16> music{};unsigned requests=0;
   if(!entry_data(guest,registers,sp,variant?0x5892:0x5a4f,music,requests))return false;
-  save("data.state");c=guest->presentation_context();
+  c=guest->presentation_context();
   auto ready=[&]{return c.wram[b.group-0xc000]==group&&c.wram[b.room-0xc000]==id&&
    // Seasons determines the destination's own season from its room pack.
    // A legitimate neighboring autumn room need not retain the owner's winter.
@@ -1061,7 +1043,7 @@ struct OracleNativeMods::Impl {
    if(status.cycles-finish>3000000)break;guest->presentation_advance_until(drawing,finish+3000001);
   }
   guest->take_audio();if(!published)return false;
-  c=guest->presentation_context();save("ready.state");
+  c=guest->presentation_context();
   if(!ready())return false;capture(c,&room);
   return c.wram[b.group-0xc000]==group&&c.wram[b.room-0xc000]==id&&ordinary(room);
  }
