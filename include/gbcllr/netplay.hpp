@@ -83,6 +83,7 @@ public:
     void quiesce();
     bool drained() const;
     NetStats stats() const;
+    std::vector<Stats> execution_stats() const; // Retired instructions, even after a session refusal.
     std::string diagnostics() const;
     const CablePair& pair() const;
     const Machine& machine() const; // One shared co-op world; no cable console.

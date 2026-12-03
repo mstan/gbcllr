@@ -2,7 +2,6 @@
 std::vector<GB_headroom_counters_t> headroom_ring;
 std::vector<uint32_t> headroom_pc_count;
 std::vector<uint64_t> headroom_pc_units;
-std::string headroom_prefix;
 uint64_t headroom_pc_tick=0;
 uint32_t headroom_pc_slot=0;
 bool headroom_pc_valid=false;
@@ -37,20 +36,8 @@ static void headroom_irq(GB_gameboy_t* gb) {
     auto& m=self(gb);m.headroom_charge_pc();
     m.headroom_pc_slot=gb->rom_size+0x10000;m.headroom_pc_valid=true;
 }
-void headroom_begin() {
-#if GBCLLR_HEADROOM_COUNTERS
-    if(auto p=std::getenv("HR_COUNTERS"))headroom_prefix=p;
-    auto p=std::getenv("HR_GUEST_MAP");
-    if(p&&*p&&std::strcmp(p,"0")) {
-        auto n=rom.size()+0x10001;
-        headroom_pc_count.resize(n);headroom_pc_units.resize(n);
-        /* Reuse the existing execution observer. The default executor gets
-         * no new per-instruction branch or callback. */
-        GB_set_execution_callback(&gb,executed_profiled);
-        gb.llr_headroom_irq=headroom_irq;
-    }
-#endif
-}
+// Development rings are queried through the existing API. Construction never
+// arms instruction capture or writes a report in response to an environment variable.
 void headroom_frame() {
 #if GBCLLR_HEADROOM_COUNTERS
     auto& c=gb.llr_headroom;

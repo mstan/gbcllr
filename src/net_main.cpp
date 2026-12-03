@@ -1,4 +1,5 @@
 #include <gbcllr/netplay.hpp>
+#include <gbcllr/execution_report.hpp>
 #include <chrono>
 #include <fstream>
 #include <iostream>
@@ -78,6 +79,9 @@ int main(int argc,char** argv) {try {
     for(unsigned i=0;i<2;++i)if(!package[i].empty())machines[i].mods.push_back(gbcllr::read_mod_package(package[i],gbcllr::sha256(images[i])).feature);
     if(!package[0].empty()||!package[1].empty())options.present_view=[&](uint32_t,const gbcllr::ModView& view){++view_frames;expanded_frames+=view.expanded;last_width=view.width;if(!captures.empty())last_view.assign(view.pixels.begin(),view.pixels.end());};
     gbcllr::NetSession net(std::move(images),std::move(machines),std::move(options));
+    gbcllr::ExecutionExitReport execution_report("network-cable",[&] {
+        return net.execution_stats();
+    });
     net.presentation_viewport(view_width,144);
     net.hold_at(frames);
     auto start=std::chrono::steady_clock::now(),next=start;

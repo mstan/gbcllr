@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstring>
 #include <cstdlib>
+#include <cstdio>
 #include <fstream>
 #include <set>
 #include <map>
@@ -64,6 +65,7 @@ struct Machine::Impl {
     std::string identity;
     std::string abi_identity;
     std::string boot_identity;
+    bool reported_interpreter_miss=false;
     std::array<uint8_t,32> plan_identity{};
     struct Hook {uint16_t pc;Machine::RuntimeHook callback;void* user;bool enabled=false;};
     std::map<std::string,Hook,std::less<>> runtime_hooks;
@@ -287,7 +289,6 @@ struct Machine::Impl {
         GB_set_sample_rate(&gb,48000);
         GB_apu_set_sample_callback(&gb,sample);
         GB_set_execution_callback(&gb,mods.active()?executed_mod:executed);
-        headroom_begin();
         if(mods.completes_frames())GB_set_vblank_callback(&gb,mod_vblank);
         if(mods.active()) {
             GB_set_read_memory_callback(&gb,mods.uses_oracle_cpu_service()?oracle_read:filtered_reads?filtered_mod_read:mod_read);
@@ -312,6 +313,7 @@ struct Machine::Impl {
         GB_reset(&gb);
         gb.last_rtc_second=options.rtc_epoch;
         gb.llr_native_enabled=options.native;
+        gb.llr_original_rom=rom.data();gb.llr_original_rom_size=rom.size();
 #if GBCLLR_FRAME_PICTURE
         // The native frame owner serves the supported hardware and observer
         // contracts. Cartridge identity is checked by the program owner above,
@@ -492,7 +494,7 @@ struct Machine::Impl {
     }
 };
 Machine::Machine(std::span<const uint8_t> rom,Options o):impl_(std::make_unique<Impl>(rom,std::move(o))) {}
-Machine::~Machine(){ if(impl_&&!impl_->headroom_prefix.empty()) {try{headroom_report(impl_->headroom_prefix);}catch(...){}} }
+Machine::~Machine()=default;
 std::unique_ptr<Machine> Machine::presentation_copy() const {
     if(impl_->cooperative_active||impl_->link.serial_exchange||impl_->link.serial_rising)
         throw std::runtime_error("native presentation rooms require an offline instruction boundary");
@@ -595,11 +597,16 @@ template<bool SingleInstruction> void Machine::execute_until(uint64_t deadline) 
             }
         }
         unsigned cycles=GB_run(&impl_->gb);
-        if(impl_->gb.llr_native_uncovered) {
+        if(impl_->gb.llr_native_uncovered&&!impl_->reported_interpreter_miss) {
             char message[160];std::snprintf(message,sizeof message,
-                "Native execution coverage gap: PC=%04x opcode=%02x physical=%08x; no interpreter executed",
-                impl_->gb.llr_uncovered_pc,impl_->gb.llr_uncovered_opcode,impl_->gb.llr_fetch_offset);
+                "Generated entry miss: PC=%04x opcode=%02x physical=%08x",
+                impl_->gb.llr_uncovered_pc,impl_->gb.llr_uncovered_opcode,impl_->gb.llr_uncovered_offset);
+#if GBCLLR_STOP_ON_MISS
             throw std::runtime_error(message);
+#else
+            std::fprintf(stderr,"%s; interpreted fallback continues and is counted\n",message);
+            impl_->reported_interpreter_miss=true;
+#endif
         }
         // GB_run executes one instruction for instruction-service profiles.
         // A new VBlank owns its replacement budget, including a zero budget
@@ -793,6 +800,11 @@ bool Machine::restore_state(std::span<const uint8_t> data,std::string& error,boo
         staged->gb.llr_native_count=impl_->gb.llr_native_count;
         staged->gb.llr_fallback_count=impl_->gb.llr_fallback_count;
         staged->gb.llr_chained_count=impl_->gb.llr_chained_count;
+        staged->gb.llr_native_uncovered=impl_->gb.llr_native_uncovered;
+        staged->gb.llr_uncovered_pc=impl_->gb.llr_uncovered_pc;
+        staged->gb.llr_uncovered_opcode=impl_->gb.llr_uncovered_opcode;
+        staged->gb.llr_uncovered_offset=impl_->gb.llr_uncovered_offset;
+        staged->reported_interpreter_miss=impl_->reported_interpreter_miss;
         staged->link=impl_->link;
         staged->gb.llr_link_timing=staged->link.serial_exchange!=nullptr||staged->link.serial_rising!=nullptr;
         staged->execution_context=impl_->execution_context;

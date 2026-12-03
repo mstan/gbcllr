@@ -62,7 +62,7 @@ int package_get(void* p,int i,RecompLauncherCModPackage* out) {
   const bool installed=std::filesystem::exists(c.profile/"native-dx-package.gbmod");
   copy(out->description,c.dx_package->description);copy(out->status,installed?"Installed native mod; applies on next start":"Bundled native mod; applies on next start");out->enabled=c.colorization;out->removable=installed;return 1;
  }
- copy(out->id,c.package->id);copy(out->version,c.package->version);copy(out->name,megaman(c)||xtreme2(c)||gen2(c)||extended(c)?"Native enhancements":"Adaptive widescreen");
+ copy(out->id,c.package->id);copy(out->version,c.package->version);copy(out->name,megaman(c)||xtreme2(c)||gen2(c)||extended(c)?"Native enhancements":"Widescreen");
  copy(out->author,author(c));
  copy(out->description,extended(c)?"Choose widescreen,Extended content and optional expanded encounters.":oracle(c)?"Reveal more of large rooms and their actors. Other scenes retain the original view.":(c.package&&c.package->feature.plugin=="gbcllr.gen1.adaptive-view")?"Expand the qualified Pallet field and its native actors. Other scenes retain the original view.":gen2(c)?"Expand the qualified Cherrygrove field and its native objects. Other scenes retain the original view.":"Expand the world, enemy range and HUD to your window.");
  bool installed=std::filesystem::exists(c.profile/"native-package.gbmod");
@@ -129,11 +129,11 @@ int feature_get(void* p,int i,RecompLauncherCModFeature* out) {
   copy(out->description,"One gift on this launch after Carrie's unlock. Collect items upstairs in a Pokémon Center. Decorations appear after Save and Continue. Existing pending gifts are preserved. Offline only.");
   copy(out->status,c.gift_enabled?"Queued for next launch":"Not queued");out->enabled=c.gift_enabled;out->option_count=1;out->channel=RECOMP_MOD_CHANNEL_EXPERIMENTAL;return 1;}
  copy(out->id,feature);copy(out->package_id,c.package->id);copy(out->package_version,c.package->version);
- copy(out->package_name,"Adaptive widescreen");copy(out->name,"Adaptive widescreen");copy(out->group,"Presentation");
+ copy(out->package_name,"Widescreen");copy(out->name,"Widescreen");copy(out->group,"Presentation");
  copy(out->author,author(c));
  bool sgb_gen2=gen2(c)&&(c.sgb_requested||c.sgb_current);
  copy(out->description,sgb_gen2?"DMG/SGB sessions use the original SGB view. Your widescreen choice is kept for native Color sessions.":"Fit follows the window. Unsupported scenes retain the original view.");
- copy(out->status,sgb_gen2?"Original SGB view; Color choice kept":c.adaptive?"Enabled":"Disabled");out->enabled=c.adaptive;out->option_count=(sml2(c)||oracle(c))?2:1;out->channel=RECOMP_MOD_CHANNEL_EXPERIMENTAL;out->quick=1;return 1;
+ copy(out->status,sgb_gen2?"Original SGB view; Color choice kept":c.adaptive?"Enabled":"Disabled");out->enabled=c.adaptive;out->option_count=(sml2(c)||oracle(c))?2:1;out->channel=RECOMP_MOD_CHANNEL_EXPERIMENTAL;return 1;
 }
 int option_get(void* p,const char* package,const char* f,int i,RecompLauncherCModOption* out) {
  auto& c=config(p);if(!out||i<0)return 0;*out={};

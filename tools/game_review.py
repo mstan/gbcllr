@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import socket
 import subprocess
 import time
 
@@ -30,35 +31,39 @@ class ReviewGame:
         (self.runtime/'notes').mkdir(exist_ok=True)
         self.headless=headless;self.process=None;self.logs=[];self.serial=0
         self.case=None;self.paused=True;self.control=None
+        self.connection=None;self.reader=None
+
+    def disconnect(self):
+        if self.reader:self.reader.close()
+        if self.connection:self.connection.close()
+        self.reader=None;self.connection=None
 
     def command(self,command):
         if not self.process or self.process.poll() is not None:
             raise RuntimeError('The test game is closed. Load a scene to restart it.')
+        if self.connection is None:
+            endpoint=json.loads((self.control/'endpoint.json').read_text())
+            self.connection=socket.create_connection((endpoint['host'],endpoint['port']),timeout=10)
+            self.reader=self.connection.makefile('rb')
         self.serial+=1
-        request=self.control/('request-'+str(self.serial)+'.txt');temporary=request.with_suffix('.tmp')
-        temporary.write_text(str(self.serial)+' '+command+'\n',encoding='utf-8');temporary.replace(request)
-        deadline=time.monotonic()+15
-        while time.monotonic()<deadline:
-            if self.process.poll() is not None:raise RuntimeError('Game exited; see runtime logs.')
-            try:
-                reply=json.loads((self.control/('reply-'+str(self.serial)+'.json')).read_text())
-                if reply['id']==self.serial:
-                    if not reply.get('ok'):raise RuntimeError(reply.get('error','Review request failed'))
-                    self.paused=reply['paused'];return reply
-            except (FileNotFoundError,PermissionError,json.JSONDecodeError):pass
-            time.sleep(.02)
-        raise RuntimeError('The test game has not replied yet. Its process was left running.')
+        self.connection.sendall(('review '+str(self.serial)+' '+command+'\n').encode())
+        if command=='quit':return None
+        reply=json.loads(self.reader.readline())
+        if reply.get('id')!=self.serial:raise RuntimeError('Unexpected review reply; the game was left running.')
+        if not reply.get('ok'):raise RuntimeError(reply.get('error','Review request failed'))
+        self.paused=reply['paused'];return reply
 
     def close(self):
         if self.process and self.process.poll() is None:
-            try:self.command('quit');self.process.wait(timeout=5)
-            except Exception:
-                if self.process.poll() is None:self.process.terminate();self.process.wait(timeout=10)
+            if not(self.control/'endpoint.json').is_file():
+                raise RuntimeError('Close this test launcher, or choose Play, before switching checks or closing the panel.')
+            self.command('quit');self.process.wait()
+        self.disconnect()
         self.process=None
         for f in self.logs:f.close()
         self.logs=[]
 
-    def start(self,case,source=1):
+    def start(self,case,source=1,wait=True):
         self.close();self.case=case
         exe=Path(case['exe'])
         if hashlib.sha256(exe.read_bytes()).hexdigest()!=case['binary_sha256']:
@@ -72,32 +77,41 @@ class ReviewGame:
         if case.get('dx_mod'):
             shutil.copy2(case['dx_mod'],profile/'native-dx-package.gbmod')
         (profile/'states').mkdir(exist_ok=True)
-        if not(profile/'states/slot-1.state').exists():shutil.copy2(case['checkpoint'],profile/'states/slot-1.state')
+        if case.get('checkpoint') and not(profile/'states/slot-1.state').exists():shutil.copy2(case['checkpoint'],profile/'states/slot-1.state')
         cfg=profile/'desktop.cfg'
         lines=cfg.read_text().splitlines()if cfg.exists()else['gbcllr-desktop 1']
         values={'fullscreen':'0','volume':'100','audio':'1','scale':'3','source':str(source),'adaptive_view':'1','view_width':'-1'}
         lines=[line for line in lines if line.split(' ',1)[0]not in values]
         cfg.write_text('\n'.join(lines+[k+' '+v for k,v in values.items()])+'\n')
-        commands=profile/'start.commands'
-        commands.write_text('load-state '+json.dumps(Path(case['checkpoint']).as_posix())+'\nview-width '+str(case.get('width',512))+' 144\n')
         self.control=self.runtime/'control'/(case['id']+'-'+str(time.time_ns()));self.control.mkdir(parents=True)
         env=os.environ.copy();env['GBCLLR_REVIEW_DIR']=str(self.control)
-        env.pop('SDL_AUDIODRIVER',None);env.pop('SDL_VIDEODRIVER',None)
+        for name in ('SDL_AUDIODRIVER','SDL_VIDEODRIVER','GBCLLR_WINDOW_HIDDEN','LNG_TEST_HIDDEN','LNG_SCRIPT'):env.pop(name,None)
         if os.name=='nt':env['PATH']='C:/msys64/mingw64/bin;'+env['PATH']
         if self.headless:env.update(SDL_VIDEODRIVER='dummy',SDL_AUDIODRIVER='dummy',SDL_RENDER_DRIVER='software')
         self.logs=[(self.control/'stdout.log').open('wb'),(self.control/'stderr.log').open('wb')]
-        argv=[str(exe),'--rom',case['rom'],'--boot-rom',case['boot'],'--model',case['model'],'--mod-package',case['mod'],'--window','--skip-launcher','--profile',str(profile),'--commands',str(commands)]
+        argv=[str(exe),'--rom',case['rom'],'--model',case['model'],'--window','--launcher','--profile',str(profile)]
+        if case.get('boot'):argv+=['--boot-rom',case['boot']]
+        if case.get('mod'):argv+=['--mod-package',case['mod']]
         if self.headless:argv.append('--mute')
-        self.process=subprocess.Popen(argv,cwd=self.root,env=env,stdout=self.logs[0],stderr=self.logs[1],creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
-        self.serial=0;state=self.command('state')
+        self.process=subprocess.Popen(argv,cwd=exe.parent,env=env,stdout=self.logs[0],stderr=self.logs[1],creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        self.serial=0
+        if wait:
+            while not self.finish_start():time.sleep(.05)
+
+    def finish_start(self):
+        if self.process.poll() is not None:raise RuntimeError('The test launcher or game closed; see its runtime logs.')
+        if not(self.control/'endpoint.json').is_file():return False
+        case=self.case;state=self.command('state')
         if state['rom']!=case['rom_sha256']:raise RuntimeError('The loaded cartridge does not match this review scene.')
         if case.get('window_size'):
             self.command('resize '+' '.join(map(str,case['window_size'])))
         self.reset()
         atomic_json(self.root/'session.json',dict(pid=self.process.pid,scenario=case['id'],paused=True,started=stamp()))
+        return True
 
     def reset(self):
-        self.pause();self.command('loadstate '+json.dumps(Path(self.case['checkpoint']).as_posix()))
+        self.pause()
+        if self.case.get('checkpoint'):self.command('loadstate '+json.dumps(Path(self.case['checkpoint']).as_posix()))
         return self.command('step 1 0')
 
     def state(self):return self.command('state')
@@ -135,7 +149,7 @@ def run_ui(root):
     ttk.Label(controls,text='Input:').pack(side='left')
     input_choice=ttk.Combobox(controls,textvariable=source,values=['Keyboard','Controller'],state='readonly',width=12)
     input_choice.pack(side='left',padx=(5,12))
-    status=tk.StringVar(value='Preparing first scenario...')
+    status=tk.StringVar(value='Choose a check, then open its launcher. Choose Play in the launcher to prepare the paused scene.')
     title=tk.StringVar();steps=tk.StringVar();expected=tk.StringVar();clip=tk.StringVar()
     ttk.Label(body,textvariable=title,font=('Segoe UI',12,'bold'),wraplength=670).pack(anchor='w',pady=(3,5))
     ttk.Label(body,textvariable=steps,wraplength=670,justify='left').pack(anchor='w',pady=4)
@@ -181,10 +195,16 @@ def run_ui(root):
 
     def load():
         save_draft();case=game.manifest['scenarios'][listing.curselection()[0]]
-        status.set('Loading '+case['id']+'...');window.update_idletasks()
-        game.start(case,2 if source.get()=='Controller' else 1)
+        status.set('Choose Play in the game launcher. The prepared scene will then pause.');window.update_idletasks()
+        game.start(case,2 if source.get()=='Controller' else 1,wait=False)
         current[0]=case;text.delete('1.0','end');text.insert('1.0',notes['scenarios'].get(case['id'],{}).get('draft',''))
-        describe(case);status.set('Paused and ready. Click Play, then click the game window.')
+        describe(case)
+        def finish():
+            try:
+                if game.finish_start():status.set('Paused and ready. Click Play here, then click the game window.')
+                else:window.after(100,finish)
+            except Exception as error:status.set(str(error))
+        window.after(100,finish)
 
     def play():
         game.play();status.set('Playing. Use Pause here to freeze a problem; Save screenshot + note records the current view.')
@@ -207,11 +227,10 @@ def run_ui(root):
         staged['updated']=stamp();pending_notes=staged;flush_notes();describe(case)
         status.set('Paused. Saved '+value+' with screenshot. Notes: observations.json')
 
-    ttk.Button(controls,text='Load selected (paused)',command=lambda:safe(load)).pack(side='left',padx=3)
+    ttk.Button(controls,text='Open launcher',command=lambda:safe(load)).pack(side='left',padx=3)
     ttk.Button(controls,text='Restart',command=lambda:safe(restart)).pack(side='left',padx=3)
     ttk.Button(controls,text='Play',command=lambda:safe(play)).pack(side='left',padx=3)
     ttk.Button(controls,text='Pause',command=lambda:safe(pause)).pack(side='left',padx=3)
-    input_choice.bind('<<ComboboxSelected>>',lambda event:safe(load))
     for label,value in [('Bug found','Bug found'),('Pass (reviewed)','Pass'),('Defer','Deferred'),('Save screenshot + note','Note')]:
         ttk.Button(verdict,text=label,command=lambda value=value:safe(lambda:record(value))).pack(side='left',padx=(0,6))
     def autosave():
@@ -229,9 +248,11 @@ def run_ui(root):
             status.set('Unsaved notes kept here. The review panel is still open.')
             messagebox.showerror('Notes not saved','The review panel was kept open so your notes can be saved.\n\n'+str(e))
             return
-        game.close();window.destroy()
+        try:game.close()
+        except Exception as error:status.set(str(error));return
+        window.destroy()
     window.protocol('WM_DELETE_WINDOW',close)
-    window.after(100,lambda:safe(load));window.after(3000,autosave)
+    window.after(3000,autosave)
     try:window.mainloop()
     finally:game.close()
 

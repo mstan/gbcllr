@@ -1,4 +1,6 @@
 #include <gbcllr/machine.hpp>
+#include <gbcllr/execution_report.hpp>
+#include <gbcllr/title.hpp>
 #include <gbcllr/diagnostics.hpp>
 #include <chrono>
 #include <algorithm>
@@ -30,19 +32,19 @@ int main(int argc,char** argv) {
         std::filesystem::path rom,frame,trace,save,boot,commands,profile,mod_package;
         std::vector<std::filesystem::path> additional_mods;
         uint64_t frames=600;
-        bool window=false,muted=false,skip_launcher=false,force_launcher=false,model_explicit=false;
+        bool window=false,headless=false,muted=false,skip_launcher=false,force_launcher=false,model_explicit=false;
         bool link_lobby=false;
         for(int i=1;i<argc;++i) {
             std::string a=argv[i];
             auto value=[&]() -> std::string {if(++i>=argc)throw std::runtime_error("missing value for "+a);return argv[i];};
             if(a=="--rom")rom=value();
-            else if(a=="--frames")frames=std::stoull(value());
+            else if(a=="--frames"){frames=std::stoull(value());headless=true;}
             else if(a=="--model") {auto m=value();if(m!="dmg"&&m!="cgb")throw std::runtime_error("model must be dmg or cgb");opts.model=m=="cgb"?gbcllr::Model::cgb:gbcllr::Model::dmg;model_explicit=true;}
             else if(a=="--boot-rom")boot=value();
             else if(a=="--reference")opts.native=false;
             else if(a=="--sgb-service")opts.sgb_service=true;
-            else if(a=="--frame")frame=value();
-            else if(a=="--trace")trace=value();
+            else if(a=="--frame"){frame=value();headless=true;}
+            else if(a=="--trace"){trace=value();headless=true;}
             else if(a=="--save")save=value();
             else if(a=="--commands")commands=value();
             else if(a=="--mod-package") {auto path=value();if(mod_package.empty())mod_package=path;else additional_mods.emplace_back(path);}
@@ -63,6 +65,11 @@ int main(int argc,char** argv) {
                 return 0;
             } else throw std::runtime_error("unknown option: "+a);
         }
+#ifdef GBCLLR_SDL
+        // A title is an ordinary desktop app. Finite/output CLI workloads stay
+        // headless unless the caller explicitly asks for the window/launcher.
+        if(!headless&&!gbcllr::title_definition().variants.empty())window=true;
+#endif
         show_window_errors=window;
         if(window&&!additional_mods.empty())throw std::runtime_error("Choose additional native mods in the launcher; repeated --mod-package is for headless QA");
 #if !defined(GBCLLR_SDL) || !defined(GBCLLR_NETPLAY) || !defined(RECOMP_LAUNCHER)
@@ -93,6 +100,7 @@ int main(int argc,char** argv) {
         if(!mod_package.empty()&&!window)opts.mods.push_back(gbcllr::read_mod_package(mod_package,gbcllr::sha256(image)).feature);
         for(const auto& package:additional_mods)opts.mods.push_back(gbcllr::read_mod_package(package,gbcllr::sha256(image)).feature);
         gbcllr::Machine m(image,opts);
+        gbcllr::ExecutionExitReport execution_report("solo",[&]{return std::array{m.stats()};});
         if(!save.empty() && std::filesystem::exists(save)) {
             std::string error;if(!m.load_battery(gbcllr::read_file(save),error))throw std::runtime_error(error);
         }

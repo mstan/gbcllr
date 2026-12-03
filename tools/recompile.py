@@ -2,7 +2,7 @@
 
 Ordinary entries retain instruction boundaries and bus reads (including
 immediates). Qualified native wait operations retain all observable device,
-IRQ and host boundaries. HLE builds report uncovered entries without fallback.
+IRQ and host boundaries. Uncovered or patched entries use counted interpretation.
 Generated output is ROM-derived.
 """
 import argparse
@@ -96,8 +96,6 @@ def generate(rom, seeds, output, blocks=False, prefix='llr', complete=False):
     out += [f'static void (*const {prefix}_bodies[256])(GB_gameboy_t*) = {{']
     out += [f'[{op}] = {prefix}_op_{op:02x},' for op in used]
     if complete:
-        out += ['};', f'static const uint8_t {prefix}_expected[{len(rom)}] = {{']
-        out += [','.join(str(v) for v in rom[i:i+32])+',' for i in range(0,len(rom),32)]
         out += ['};', f'static unsigned {prefix}_native_dispatch(GB_gameboy_t *gb, uint32_t offset, uint8_t opcode) {{']
         jump_slots=writable_jump_slots(rom)
         if jump_slots:
@@ -135,12 +133,16 @@ def generate(rom, seeds, output, blocks=False, prefix='llr', complete=False):
                         f'unsigned base = pc - {relative};',
                         f'if (base + 10 <= 0xffff && {guards}) {{ {prefix}_op_{rom[source+relative]:02x}(gb); return 1; }}', '}']
             out += ['return 0;', '}']
-        out += [f'if (offset >= {len(rom)} || {prefix}_expected[offset] != opcode) return 0;']
+        # Compare against the player's original runtime input. Do not embed the
+        # source cartridge as a data array in the compiled program.
+        out += [f'if (offset >= {len(rom)} || offset >= gb->llr_original_rom_size || !gb->llr_original_rom || gb->llr_original_rom[offset] != opcode) return 0;']
     else:
-        out += ['};', f'static const uint16_t {prefix}_map[{len(rom)}] = {{']
-        out += [f'[{pos}] = {rom[pos]+1},' for pos in sorted(entries)]
+        bitmap=bytearray((len(rom)+7)//8)
+        for pos in entries:bitmap[pos//8]|=1<<(pos%8)
+        out += ['};', f'static const uint8_t {prefix}_entries[{len(bitmap)}] = {{']
+        out += [','.join(str(value) for value in bitmap[i:i+32])+',' for i in range(0,len(bitmap),32)]
         out += ['};', f'static unsigned {prefix}_native_dispatch(GB_gameboy_t *gb, uint32_t offset, uint8_t opcode) {{',
-                f'if (offset >= {len(rom)} || {prefix}_map[offset] != (unsigned)opcode + 1) return 0;']
+                f'if (offset >= {len(rom)} || !({prefix}_entries[offset / 8] & (1u << (offset % 8))) || offset >= gb->llr_original_rom_size || !gb->llr_original_rom || gb->llr_original_rom[offset] != opcode) return 0;']
     polls=[pos for pos in sorted(entries) if pos%0x4000<=0x4000-6 and rom[pos:pos+6]==bytes([0xf0,0x41,0xe6,2,0x20,0xfa])]
     if polls:
         out += ['#if GBCLLR_NATIVE_WAIT && GBCLLR_FRAME_AUDIO',

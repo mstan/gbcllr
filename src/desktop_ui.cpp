@@ -2,6 +2,7 @@
 #include "identity.h"
 #include "native_mods.hpp"
 #include "megaman_titles.hpp"
+#include <gbcllr/title.hpp>
 #include <SDL.h>
 #include <algorithm>
 #include <fstream>
@@ -111,18 +112,8 @@ void DesktopConfig::persist() const {
     auto text=out.str();gbcllr::write_file_atomic(profile/"desktop.cfg",{reinterpret_cast<const uint8_t*>(text.data()),text.size()});
 }
 std::string desktop_title(const std::string& sha) {
-    if(auto title=gbcllr::megaman_title_for_rom(sha))return std::string(title->name);
-    if(sha=="5ca7ba01642a3b27b0cc0b5349b52792795b62d3ed977e98a09390659af96b7b")return "Pokemon Red";
-    if(sha=="2a951313c2640e8c2cb21f25d1db019ae6245d9c7121f754fa61afd7bee6452d")return "Pokemon Blue";
-    if(sha=="8cbaa499397e4f1a679c992ea9382a2dd7942ab398b48c19829c2d9529de47bf")return "Pokemon Yellow";
-    if(sha=="fb0016d27b1e5374e1ec9fcad60e6628d8646103b5313ca683417f52b97e7e4e")return "Pokemon Gold";
-    if(sha=="72b190859a59623cbef6c49d601f8de52c1d2331b4f08a8d2acc17274fc19a8c")return "Pokemon Silver";
-    if(sha=="fdcc3c8c43813cf8731fc037d2a6d191bac75439c34b24ba1c27526e6acdc8a2")return "Pokemon Crystal";
-    if(sha=="0b56b78a9e45452e98c33edd111234931f1e034dc097f6f23082eb8db6055474")return "The Legend of Zelda: Oracle of Ages";
-    if(sha=="862a51368fb30539279d336b3fe193b43876d2cb15c87a36f5da517804ab3971")return "The Legend of Zelda: Oracle of Seasons";
-    if(sha=="e37a14a8e61bd64f2226dacc26a7ee75dd90abfcf88c5016eb97b76ecda0ddca")return "Mega Man Xtreme 2";
-    if(sha=="42045a1642f77b568534ab85b9db93c8a33d2b95c38ae84c987f497e8d52f97f")return "Super Mario Land 2: 6 Golden Coins";
-    return "Game Boy";
+    if(auto title=gbcllr::title_variant(sha))return std::string(title->title);
+    return std::string(gbcllr::title_definition().name);
 }
 namespace {
 std::vector<gbcllr::NativeFeature> selected_features(const DesktopConfig& c) {
@@ -207,6 +198,14 @@ bool desktop_prepare(DesktopConfig& c,std::filesystem::path& rom,std::filesystem
     if(!c.save_override)c.save_override=save;
     save=*c.save_override; // A previously resolved default is not a CLI override.
     const bool explicit_save=!save.empty();
+    auto select_other_rom=[&](const std::filesystem::path& selected,bool show_again) {
+        const auto original_save=*c.save_override;
+        const auto package_override=c.package_override;
+        const bool link_lobby=c.link_lobby_requested;
+        c=DesktopConfig{};c.package_override=package_override;c.link_lobby_requested=link_lobby;
+        rom=selected;save=original_save;
+        return desktop_prepare(c,rom,boot,save,profile,show_again,force,model_explicit,options);
+    };
     std::string identity;
     if(!rom.empty())identity=gbcllr::sha256(gbcllr::read_file(rom));
     else if(GBCLLR_PROGRAM_COUNT)identity=gbcllr_program_sha256[0];
@@ -220,12 +219,19 @@ bool desktop_prepare(DesktopConfig& c,std::filesystem::path& rom,std::filesystem
         if(!base)throw std::runtime_error(SDL_GetError());c.profile=std::filesystem::path(base)/identity;SDL_free(base);
     } else c.profile=std::filesystem::absolute(profile);
     std::filesystem::create_directories(c.profile);c.load();
+    if(rom.empty()&&!c.rom.empty()&&std::filesystem::is_regular_file(c.rom)) {
+        const auto cached=gbcllr::sha256(gbcllr::read_file(c.rom));
+        bool compiled=false;
+        for(unsigned i=0;i<GBCLLR_PROGRAM_COUNT;++i)compiled|=cached==gbcllr_program_sha256[i];
+        if(cached!=identity&&compiled)return select_other_rom(c.rom,show);
+        if(cached!=identity&&!compiled)c.rom.clear(); // Let setup repair an unsupported cached input.
+    }
     if(!c.sgb_cli_consumed){
         if(options.sgb_service)c.sgb_requested=true;
         c.original_explicit_model=model_explicit?std::optional(options.model):std::nullopt;
         c.sgb_cli_consumed=true;
     }
-    auto profile_image=!rom.empty()?gbcllr::read_file(rom):c.rom.empty()?std::vector<uint8_t>{}:gbcllr::read_file(c.rom);
+    auto profile_image=!rom.empty()?gbcllr::read_file(rom):std::filesystem::is_regular_file(c.rom)?gbcllr::read_file(c.rom):std::vector<uint8_t>{};
     c.sgb_supported=profile_image.size()>0x146&&profile_image[0x146]==3;
     c.net_start.reset();c.link_retry=false;
     char* executable_base=SDL_GetBasePath();std::filesystem::path assets=executable_base?executable_base:".";SDL_free(executable_base);
@@ -244,7 +250,9 @@ bool desktop_prepare(DesktopConfig& c,std::filesystem::path& rom,std::filesystem
     if(identity=="2a951313c2640e8c2cb21f25d1db019ae6245d9c7121f754fa61afd7bee6452d")gen1_package="assets/mods/blue-extended.gbmod";
 #endif
     const auto* megaman=gbcllr::megaman_title_for_rom(identity);
+    const auto* declared_title=gbcllr::title_variant(identity);
     c.bundled_package=megaman?assets/("assets/mods/"+std::string(megaman->key)+"-adaptive.gbmod"):assets/(!oracle_package.empty()?oracle_package:!gen1_package.empty()?gen1_package:gen2_gold?"assets/mods/gold-adaptive.gbmod":gen2_silver?"assets/mods/silver-adaptive.gbmod":gen2_crystal?"assets/mods/crystal-adaptive.gbmod":identity=="42045a1642f77b568534ab85b9db93c8a33d2b95c38ae84c987f497e8d52f97f"?"assets/mods/sml2-adaptive.gbmod":"assets/mods/xtreme2-adaptive.gbmod");
+    if(declared_title&&!declared_title->mod_package.empty())c.bundled_package=assets/declared_title->mod_package;
     c.dx_package.reset();
     if(megaman) {
         auto dx_path=c.profile/"native-dx-package.gbmod";
@@ -253,7 +261,7 @@ bool desktop_prepare(DesktopConfig& c,std::filesystem::path& rom,std::filesystem
     }
     auto installed=c.profile/"native-package.gbmod";
     auto package_path=!c.package_override.empty()?c.package_override:std::filesystem::exists(installed)?installed:c.bundled_package;
-    if(!c.package_override.empty()||((megaman||!oracle_package.empty()||!gen1_package.empty()||gen2_gold||gen2_silver||gen2_crystal||identity=="e37a14a8e61bd64f2226dacc26a7ee75dd90abfcf88c5016eb97b76ecda0ddca"||identity=="42045a1642f77b568534ab85b9db93c8a33d2b95c38ae84c987f497e8d52f97f")&&std::filesystem::exists(package_path))) {
+    if(!c.package_override.empty()||(((declared_title&&!declared_title->mod_package.empty())||megaman||!oracle_package.empty()||!gen1_package.empty()||gen2_gold||gen2_silver||gen2_crystal||identity=="e37a14a8e61bd64f2226dacc26a7ee75dd90abfcf88c5016eb97b76ecda0ddca"||identity=="42045a1642f77b568534ab85b9db93c8a33d2b95c38ae84c987f497e8d52f97f")&&std::filesystem::exists(package_path))) {
         c.package=gbcllr::read_mod_package(package_path,identity);
         if(c.package->feature.plugin=="gbcllr.xtreme2.coop"&&!c.coop_first_saved)c.coop_first=c.package->feature.player1_character;
         if(c.package->feature.plugin=="gbcllr.xtreme2.coop"&&!c.coop_enabled_saved)
@@ -306,6 +314,7 @@ bool desktop_prepare(DesktopConfig& c,std::filesystem::path& rom,std::filesystem
         c.presentation_filter_selected=false;
         auto mod_provider=desktop_mod_provider(c);gi.mods=&mod_provider;
         gi.name=title.c_str();gi.has_screen_kind=0;gi.has_bios=1;
+        if(declared_title)gi.boxart_path=declared_title->boxart.data();
 #if GBCLLR_HLE_ONLY
         gi.has_bios=0;
 #endif
@@ -318,8 +327,15 @@ bool desktop_prepare(DesktopConfig& c,std::filesystem::path& rom,std::filesystem
         const char* virtual_labels[]={"Virtual L","Virtual R"};gi.virtual_button_labels=virtual_labels;gi.virtual_button_count=2;
         const char* labels[]={"Menu","Rewind","Save state","Load state"};gi.assist_binding_labels=labels;gi.assist_binding_count=4;
         gi.credits_text="Game Boy hardware: SameBoy by Lior Halphon and contributors.\nShared launcher: recomp-ui.\nRewind: rbengine.\ngbcllr is an experimental native framework.";
-        auto revision=RecompLauncherCRomRevision{title.c_str(),identity.c_str(),nullptr,nullptr,1,nullptr};
-        gi.rom_revisions=&revision;gi.num_rom_revisions=1;gi.needs_setup=1;
+        std::vector<RecompLauncherCRomRevision> revisions;
+        for(const auto& variant:gbcllr::title_definition().variants) {
+            bool included=false;
+            for(unsigned i=0;i<GBCLLR_PROGRAM_COUNT;++i)included|=variant.sha256==gbcllr_program_sha256[i];
+            revisions.push_back({variant.title.data(),variant.sha256.data(),nullptr,nullptr,included?1:0,
+                included?nullptr:"This variant is not included in this build."});
+        }
+        if(revisions.empty())revisions.push_back({title.c_str(),identity.c_str(),nullptr,nullptr,1,nullptr});
+        gi.rom_revisions=revisions.data();gi.num_rom_revisions=int(revisions.size());gi.needs_setup=1;
         gi.persist_setup=persist_setup;gi.persist_setup_ctx=&c;
 #ifdef GBCLLR_NETPLAY
         if(c.link_lobby_requested||c.coop_enabled)desktop_net_lobby(c,gi);
@@ -338,6 +354,8 @@ bool desktop_prepare(DesktopConfig& c,std::filesystem::path& rom,std::filesystem
         std::copy_n(s.player_key_bind[0],10,c.keys.begin());std::copy_n(s.player_pad_bind[0],10,c.pads.begin());
         std::copy_n(s.assist_key_bind,4,c.shortcut_keys.begin());std::copy_n(s.assist_pad_bind,4,c.shortcut_pads.begin());
         if(result==0)c.rom=selected;c.persist();if(result!=0)return false;
+        if(gbcllr::sha256(gbcllr::read_file(c.rom))!=identity)
+            return select_other_rom(c.rom,false);
 #ifdef GBCLLR_NETPLAY
         if(s.netplay_launch.enabled) {
             try {desktop_net_launch(c,s.netplay_launch,options,save);c.link_error.clear();}

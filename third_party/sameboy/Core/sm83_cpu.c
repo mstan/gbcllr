@@ -1822,14 +1822,17 @@ void GB_cpu_run(GB_gameboy_t *gb)
             gb->llr_native_count += native_count;
         }
         else {
-#if GBCLLR_HLE_ONLY
-            gb->llr_native_uncovered = true;
-            gb->llr_uncovered_pc = gb->pc - 1;
-            gb->llr_uncovered_opcode = opcode;
-#else
+            if (gb->llr_native_enabled && !gb->llr_native_uncovered) {
+                gb->llr_native_uncovered = true;
+                gb->llr_uncovered_pc = gb->pc - 1;
+                gb->llr_uncovered_opcode = opcode;
+                gb->llr_uncovered_offset = gb->llr_fetch_offset;
+            }
+#if GBCLLR_STOP_ON_MISS
+            if (gb->llr_native_enabled) return;
+#endif
             gb->llr_fallback_count++;
             opcodes[opcode](gb, opcode);
-#endif
         }
     }
     

@@ -442,6 +442,11 @@ std::string NetSession::diagnostics() const {
     auto s=stats();return std::string(text)+" tick="+std::to_string(s.tick)+" confirmed="+std::to_string(s.confirmed)+
         " held="+std::to_string(settled())+" drained="+std::to_string(drained());
 }
+std::vector<Stats> NetSession::execution_stats() const {
+    if(impl_->world)return {impl_->world->stats()};
+    if(impl_->cable)return {impl_->cable->machine(0).stats(),impl_->cable->machine(1).stats()};
+    return {};
+}
 const CablePair& NetSession::pair() const {if(!ready()||impl_->coop)throw std::runtime_error("this session has no active cable pair");return *impl_->cable;}
 const Machine& NetSession::machine()const {if(!ready()||!impl_->coop)throw std::runtime_error("this session has no active one-world co-op machine");return *impl_->world;}
 std::vector<uint8_t> NetSession::confirmed_battery() const {if(!settled()||(impl_->coop&&impl_->local))throw std::runtime_error("native saves require a settled hold and campaign authority");return impl_->coop?machine().battery():pair().machine(local_console()).battery();}

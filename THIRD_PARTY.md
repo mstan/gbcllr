@@ -24,8 +24,9 @@ Exact identities and imported paths are in `donors.lock.json`.
 - recomp-ui, a pinned Git submodule under `third_party/recomp-ui`, under its
   MIT `LICENSE`, supplies the shared setup/settings/input launcher and runtime
   menu, bundled Dear ImGui and licensed fonts/assets. Its pin includes the
-  UTF-8 byte-view correction needed by C++20 consumers (draft upstream PR126)
-  and responsive native-mod option controls (stacked draft PR128).
+  UTF-8 byte-view correction needed by C++20 consumers, native-mod option
+  controls, and Game Boy player-role and virtual-binding capabilities. These
+  capabilities are on recomp-ui's default-branch history.
 - Xtreme 2's native adapter and map reader adapt Matthew Stanley's authored
   `mmx2_adaptive.c` and `mmx2_map.h` from `mstan/MegamanXtreme2Recompiled`
   revision `e4649e231cc239a0f220f8afe0ae996916e0c6cf` into per-machine C++
