@@ -100,7 +100,9 @@ def build(args):
     run([cmake, '--build', build_dir, '--target', 'gbcllr-run', '--parallel', str(args.jobs)])
     record = dict(title=data.get('id', manifest.parent.name), quality=args.quality,
                   execution=args.execution, engine=actual,
+                  engine_dirty=bool(git(ENGINE, 'status', '--porcelain', '--untracked-files=normal')),
                   title_source=git(manifest.parent, 'rev-parse', 'HEAD'),
+                  title_dirty=bool(git(manifest.parent, 'status', '--porcelain', '--untracked-files=normal')),
                   cartridges={key: data['games'][key]['sha256'] for key in inputs})
     (build_dir / 'title-build.json').write_text(json.dumps(record, indent=2) + '\n', encoding='utf-8')
     return build_dir, data, inputs, record
