@@ -51,7 +51,8 @@ DesktopConfig::DesktopConfig() {
     }
 }
 void DesktopConfig::import_legacy_preferences() {
-    if(!legacy_preferences||std::filesystem::exists(profile/"desktop.cfg"))return;
+    std::error_code error;
+    if(!legacy_preferences||std::filesystem::exists(profile/"desktop.cfg",error)||error)return;
     char* base=SDL_GetBasePath();if(!base)return;
     const auto path=std::filesystem::path(base)/"runtime_prefs.ini";SDL_free(base);
     std::ifstream file(path);std::string line;

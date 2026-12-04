@@ -385,7 +385,7 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
     else if(network_coop)extra_items.push_back({"linked.lobby","Co-op","Return to lobby","Finish the session and retain confirmed host progress.",RECOMP_RUNTIME_UI_ACTION});
     else if(solo)extra_items.insert(extra_items.end(),std::begin(linked_items),std::end(linked_items));
 #endif
-    extra_items.push_back({"support.report","Support","Save bug report (F10)","Save a local ZIP with recent play, checkpoint, settings, log and screenshot.",RECOMP_RUNTIME_UI_ACTION});
+    extra_items.push_back({"support.report","Support","Save bug report","Save a local ZIP with recent play, checkpoint, settings, log and screenshot.",RECOMP_RUNTIME_UI_ACTION});
     extra_items.push_back({"support.folder","Support","Open diagnostics folder",nullptr,RECOMP_RUNTIME_UI_ACTION});
     extra_items.push_back({"support.recording","Support","Automatic recording on next start","Bounded local replay history. No files are uploaded.",RECOMP_RUNTIME_UI_BOOL,0,1,1});
     menu.extra_items=extra_items.data();menu.extra_item_count=extra_items.size();
@@ -424,7 +424,6 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
                 (!partner_pad||!SDL_GameControllerGetAttached(partner_pad.get())))partner_pad.reset(selected_pad(c,true,pad.get()));
             if(e.type==SDL_KEYDOWN||e.type==SDL_KEYUP) {
                 bool down=e.type==SDL_KEYDOWN;int key=e.key.keysym.scancode;
-                if(!c.legacy_preferences&&key==SDL_SCANCODE_F10){if(down&&!e.key.repeat)save_report();continue;}
                 if(key==SDL_SCANCODE_RETURN||key==SDL_SCANCODE_KP_ENTER){
                     if(!down)fullscreen_enter=false;
                     if(down&&(e.key.keysym.mod&KMOD_ALT)){
@@ -434,7 +433,7 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
                     }
                     if(down&&fullscreen_enter)continue;
                 }
-                if(key==c.shortcut_keys[0]||(c.shortcut_keys[4]>0&&key==c.shortcut_keys[4])) {
+                if(key==c.shortcut_keys[0]||(c.legacy_preferences&&c.shortcut_keys[4]>0&&key==c.shortcut_keys[4])) {
 #ifdef RECOMP_LAUNCHER
                     if(paused&&key==SDL_SCANCODE_ESCAPE){recomp_runtime_ui_handle_input(ui,RECOMP_RUNTIME_UI_INPUT_BACK,down,e.key.repeat);continue;}
 #endif
@@ -448,8 +447,8 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
                     if(action>=0&&!recomp_runtime_ui_wants_text_input(ui))recomp_runtime_ui_handle_input(ui,RecompRuntimeUiInput(action),down,e.key.repeat);
 #endif
                 } else if(c.shortcuts&&down&&!e.key.repeat) {
-                    if(key==c.shortcut_keys[2]||(c.shortcut_keys[5]>0&&key==c.shortcut_keys[5]))checkpoint(false);
-                    if(key==c.shortcut_keys[3]||(c.shortcut_keys[6]>0&&key==c.shortcut_keys[6]))checkpoint(true);
+                    if(key==c.shortcut_keys[2]||(c.legacy_preferences&&c.shortcut_keys[5]>0&&key==c.shortcut_keys[5]))checkpoint(false);
+                    if(key==c.shortcut_keys[3]||(c.legacy_preferences&&c.shortcut_keys[6]>0&&key==c.shortcut_keys[6]))checkpoint(true);
                 }
             }
 #ifdef RECOMP_LAUNCHER
@@ -467,7 +466,7 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
         if(qa&&qa->keyboard)keys=qa->keyboard(qa->context,keys);
         auto pressed=[&](int key){return key>0&&keys[key]&&!(fullscreen_enter&&(key==SDL_SCANCODE_RETURN||key==SDL_SCANCODE_KP_ENTER));};
         std::array<bool,7> shortcuts{};
-        for(unsigned i=0;i<shortcuts.size();++i)shortcuts[i]=pad_binding(pad.get(),c.shortcut_pads[i],c.deadzone,!c.legacy_preferences);
+        for(unsigned i=0;i<(c.legacy_preferences?shortcuts.size():4u);++i)shortcuts[i]=pad_binding(pad.get(),c.shortcut_pads[i],c.deadzone,!c.legacy_preferences);
         if((shortcuts[0]&&!pad_shortcuts[0])||(shortcuts[4]&&!pad_shortcuts[4]))toggle=true;
         if(toggle)toggle_menu();
         if(!paused&&c.shortcuts) {
