@@ -91,6 +91,11 @@ normal speed. Its keyboard/controller binding is editable in Settings without
 an extra page, speed slider or toggle mode. Audio follows the faster timeline.
 Connected sessions retain their shared pacing. First-use legacy import also
 preserves both fast-forward bindings, including an editable alternate row.
+Profiles first saved before turbo existed import only those bindings from the
+old preference file; their current settings are retained. Existing gameplay
+and shortcut bindings take precedence over automatically added turbo bindings.
+Turbo follows the same saved shortcuts on/off choice as rewind and save/load;
+Restore Defaults restores the standard shortcut settings.
 
 ## License
 

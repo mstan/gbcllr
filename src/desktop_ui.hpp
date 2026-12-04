@@ -42,7 +42,7 @@ struct DesktopConfig {
     int turbo_key=0,turbo_pad=0;
     int turbo_alternate_key=0,turbo_alternate_pad=0;
     bool legacy_preferences=false; // Title data, never a player/backend switch.
-    void import_legacy_preferences();
+    void import_legacy_preferences(bool turbo_only=false);
     std::filesystem::path profile;
     std::filesystem::path package_profile; // Staged cartridge; preferences can still belong to the open launcher.
     std::filesystem::path profile_override;

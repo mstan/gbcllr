@@ -508,7 +508,7 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
         if(review.active()&&!review.hold&&c.source==0)buttons=review.held_buttons;
         // Connected sessions keep their shared pacing. Turbo changes only a
         // local player's host clock; it never skips logical frames or inputs.
-        const bool turbo=solo&&!paused&&!review.hold&&!suppress_inputs&&
+        const bool turbo=c.shortcuts&&solo&&!paused&&!review.hold&&!suppress_inputs&&
             (qa||(SDL_GetWindowFlags(window.get())&SDL_WINDOW_INPUT_FOCUS))&&
             (pressed(c.turbo_key)||pad_binding(pad.get(),c.turbo_pad,c.deadzone)||
              (c.legacy_preferences&&(pressed(c.turbo_alternate_key)||pad_binding(pad.get(),c.turbo_alternate_pad,c.deadzone))));
