@@ -1007,6 +1007,7 @@ std::vector<uint8_t> read_file(const std::filesystem::path& p) {
     if(!f)throw std::runtime_error("file read failed");return data;
 }
 void write_file_atomic(const std::filesystem::path& p,std::span<const uint8_t> data) {
+    if(!p.parent_path().empty())std::filesystem::create_directories(p.parent_path());
     auto utf8=p.u8string();
     if(!recomp_atomic_file_store(reinterpret_cast<const char*>(utf8.c_str()),data.data(),data.size()))
         throw std::runtime_error("atomic file write failed");

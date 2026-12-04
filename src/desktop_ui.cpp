@@ -52,9 +52,9 @@ DesktopConfig::DesktopConfig() {
             1000+(1<<SDL_CONTROLLER_BUTTON_RIGHTSTICK),0,0};
     }
 }
-void DesktopConfig::import_legacy_preferences() {
+void DesktopConfig::import_legacy_preferences(bool turbo_only) {
     std::error_code error;
-    if(!legacy_preferences||std::filesystem::exists(profile/"desktop.cfg",error)||error)return;
+    if(!legacy_preferences||(!turbo_only&&(std::filesystem::exists(profile/"desktop.cfg",error)||error)))return;
     char* base=SDL_GetBasePath();if(!base)return;
     const auto path=std::filesystem::path(base)/"runtime_prefs.ini";SDL_free(base);
     std::ifstream file(path);std::string line;
@@ -72,6 +72,7 @@ void DesktopConfig::import_legacy_preferences() {
         auto text=trim(line);if(text.empty()||text.front()=='#')continue;
         const auto equal=text.find('=');if(equal==text.npos)continue;
         const auto key=trim(text.substr(0,equal)),value=trim(text.substr(equal+1));
+        if(turbo_only&&!key.starts_with("keyboard.fast_forward.")&&!key.starts_with("controller.fast_forward."))continue;
         const auto n=number(value);
         if(n) {
             if(key=="audio.enabled")enabled=*n!=0;
@@ -123,12 +124,12 @@ void DesktopConfig::import_legacy_preferences() {
         else if(*slot)(keyboard?alternate_keys:alternate_pads)[button]=*binding;
         else (keyboard?keys:pads)[button]=*binding;
     }
-    audio=enabled&&!muted;
+    if(!turbo_only)audio=enabled&&!muted;
 }
 void DesktopConfig::load() {
     import_legacy_preferences();
     std::ifstream file(profile/"desktop.cfg");std::string line;
-    const bool existing=file.is_open();bool turbo_key_saved=false,turbo_pad_saved=false;
+    const bool existing=file.is_open();bool turbo_key_saved=false,turbo_pad_saved=false,turbo_saved=false;
     while(std::getline(file,line)) {
         std::istringstream in(line);std::string key;int n;
         if(!(in>>key))continue;
@@ -158,10 +159,10 @@ void DesktopConfig::load() {
             else if(key=="coop_shared")coop_shared=n!=0;
             else if(key=="deadzone")deadzone=std::clamp(n,0,100);
             else if(key=="state_slot")state_slot=std::clamp(n,1,10);
-            else if(key=="turbo_key"){turbo_key=n>=0&&n<SDL_NUM_SCANCODES?n:0;turbo_key_saved=true;}
-            else if(key=="turbo_pad"){turbo_pad=std::max(0,n);turbo_pad_saved=true;}
-            else if(key=="turbo_alternate_key")turbo_alternate_key=n>=0&&n<SDL_NUM_SCANCODES?n:0;
-            else if(key=="turbo_alternate_pad")turbo_alternate_pad=std::max(0,n);
+            else if(key=="turbo_key"){turbo_key=n>=0&&n<SDL_NUM_SCANCODES?n:0;turbo_key_saved=turbo_saved=true;}
+            else if(key=="turbo_pad"){turbo_pad=std::max(0,n);turbo_pad_saved=turbo_saved=true;}
+            else if(key=="turbo_alternate_key"){turbo_alternate_key=n>=0&&n<SDL_NUM_SCANCODES?n:0;turbo_saved=true;}
+            else if(key=="turbo_alternate_pad"){turbo_alternate_pad=std::max(0,n);turbo_saved=true;}
             else if(key=="audio")audio=n!=0;
             else if(key=="linear")linear=n!=0;
             else if(key=="sgb_requested")sgb_requested=n!=0;
@@ -184,19 +185,25 @@ void DesktopConfig::load() {
             else if(key=="view_width"&&(n==-1||(n>=160&&n<=4096))){view_width=n;mod_width_saved=true;}
         }
     }
+    const bool migrate_turbo=existing&&legacy_preferences&&!turbo_saved;
+    if(migrate_turbo)import_legacy_preferences(true);
     for(auto& key:keys)if(key>=SDL_NUM_SCANCODES)key=0;
     for(auto& key:partner_keys)if(key>=SDL_NUM_SCANCODES)key=0;
     for(auto& key:alternate_keys)if(key>=SDL_NUM_SCANCODES)key=0;
     for(auto& key:shortcut_keys)if(key>=SDL_NUM_SCANCODES)key=0;
     // A profile saved before turbo existed keeps its own use of the default
     // turbo key/button; turbo then starts unbound and is set in Settings.
-    const auto bound=[&](int code,const auto& gameplay,const auto& alternate,const auto& partner,const auto& shortcut) {
-        const auto has=[code](auto first,auto last){return std::find(first,last,code)!=last;};
+    const auto bound=[&](int code,const auto& gameplay,const auto& alternate,const auto& partner,const auto& shortcut,bool controller=false) {
+        const auto has=[code,controller](auto first,auto last){return std::any_of(first,last,[=](int value){
+            return value==code||(controller&&code>0&&code<=SDL_CONTROLLER_BUTTON_MAX&&value==1000+(1<<(code-1)));
+        });};
         return has(gameplay.begin(),gameplay.end())||(legacy_preferences&&has(alternate.begin(),alternate.end()))||
             has(partner.begin(),partner.end())||has(shortcut.begin(),shortcut.begin()+(legacy_preferences?shortcut.size():4u));
     };
     if(existing&&!turbo_key_saved&&turbo_key>0&&bound(turbo_key,keys,alternate_keys,partner_keys,shortcut_keys))turbo_key=0;
-    if(existing&&!turbo_pad_saved&&turbo_pad>0&&bound(turbo_pad,pads,alternate_pads,partner_pads,shortcut_pads))turbo_pad=0;
+    if(existing&&!turbo_pad_saved&&turbo_pad>0&&bound(turbo_pad,pads,alternate_pads,partner_pads,shortcut_pads,true))turbo_pad=0;
+    if(migrate_turbo&&turbo_alternate_key>0&&bound(turbo_alternate_key,keys,alternate_keys,partner_keys,shortcut_keys))turbo_alternate_key=0;
+    if(migrate_turbo&&turbo_alternate_pad>0&&bound(turbo_alternate_pad,pads,alternate_pads,partner_pads,shortcut_pads,true))turbo_alternate_pad=0;
 }
 void DesktopConfig::persist() const {
     std::ostringstream out;
