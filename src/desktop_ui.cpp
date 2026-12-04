@@ -324,7 +324,11 @@ bool desktop_prepare(DesktopConfig& c,std::filesystem::path& rom,std::filesystem
         return desktop_prepare(c,rom,boot,save,profile,show_again,force,model_explicit,options);
     };
     std::string identity;
+#ifdef RECOMP_LAUNCHER
     const bool repair_in_launcher=show||c.launcher_used;
+#else
+    const bool repair_in_launcher=false; // No launcher to reopen: report the error.
+#endif
     try {
         if(!rom.empty())identity=gbcllr::sha256(gbcllr::read_file(rom));
         else if(GBCLLR_PROGRAM_COUNT)identity=gbcllr_program_sha256[0];
