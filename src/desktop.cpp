@@ -510,7 +510,8 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
         // local player's host clock; it never skips logical frames or inputs.
         const bool turbo=solo&&!paused&&!review.hold&&!suppress_inputs&&
             (qa||(SDL_GetWindowFlags(window.get())&SDL_WINDOW_INPUT_FOCUS))&&
-            (pressed(c.turbo_key)||pad_binding(pad.get(),c.turbo_pad,c.deadzone));
+            (pressed(c.turbo_key)||pad_binding(pad.get(),c.turbo_pad,c.deadzone)||
+             (c.legacy_preferences&&(pressed(c.turbo_alternate_key)||pad_binding(pad.get(),c.turbo_alternate_pad,c.deadzone))));
         if(turbo!=turbo_active) {
             turbo_active=turbo;turbo_audio_phase=0;
             next=double(SDL_GetPerformanceCounter())/SDL_GetPerformanceFrequency();

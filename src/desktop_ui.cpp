@@ -96,7 +96,7 @@ void DesktopConfig::import_legacy_preferences() {
         if(action=="toggle_menu")shortcut=*slot?4:0;
         else if(action=="save_state")shortcut=*slot?5:2;
         else if(action=="load_state")shortcut=*slot?6:3;
-        const bool turbo=action=="fast_forward"&&*slot==0;
+        const bool turbo=action=="fast_forward";
         if(button<0&&shortcut<0&&!turbo)continue;
         std::optional<int> binding;
         if(value=="none")binding=0;
@@ -114,7 +114,10 @@ void DesktopConfig::import_legacy_preferences() {
             }
         }
         if(!binding)continue;
-        if(turbo)(keyboard?turbo_key:turbo_pad)=*binding;
+        if(turbo) {
+            if(*slot)(keyboard?turbo_alternate_key:turbo_alternate_pad)=*binding;
+            else (keyboard?turbo_key:turbo_pad)=*binding;
+        }
         else if(shortcut>=0)(keyboard?shortcut_keys:shortcut_pads)[shortcut]=*binding;
         else if(*slot)(keyboard?alternate_keys:alternate_pads)[button]=*binding;
         else (keyboard?keys:pads)[button]=*binding;
@@ -155,6 +158,8 @@ void DesktopConfig::load() {
             else if(key=="state_slot")state_slot=std::clamp(n,1,10);
             else if(key=="turbo_key")turbo_key=n>=0&&n<SDL_NUM_SCANCODES?n:0;
             else if(key=="turbo_pad")turbo_pad=std::max(0,n);
+            else if(key=="turbo_alternate_key")turbo_alternate_key=n>=0&&n<SDL_NUM_SCANCODES?n:0;
+            else if(key=="turbo_alternate_pad")turbo_alternate_pad=std::max(0,n);
             else if(key=="audio")audio=n!=0;
             else if(key=="linear")linear=n!=0;
             else if(key=="sgb_requested")sgb_requested=n!=0;
@@ -197,6 +202,7 @@ void DesktopConfig::persist() const {
     bindings("keys",keys);bindings("pads",pads);bindings("shortcut_keys",shortcut_keys);bindings("shortcut_pads",shortcut_pads);
     bindings("alternate_keys",alternate_keys);bindings("alternate_pads",alternate_pads);
     out<<"turbo_key "<<turbo_key<<"\nturbo_pad "<<turbo_pad<<'\n';
+    out<<"turbo_alternate_key "<<turbo_alternate_key<<"\nturbo_alternate_pad "<<turbo_alternate_pad<<'\n';
     bindings("partner_keys",partner_keys);bindings("partner_pads",partner_pads);
     out<<"partner_source "<<partner_source<<"\npartner_deadzone "<<partner_deadzone<<"\npartner_guid "<<std::quoted(partner_guid)<<'\n';
     if(package&&(package->feature.plugin=="gbcllr.xtreme2.coop"||package->feature.plugin=="gbcllr.xtreme2.adaptive-view"))
@@ -492,6 +498,7 @@ bool desktop_prepare(DesktopConfig& c,std::filesystem::path& rom,std::filesystem
         std::copy(c.shortcut_keys.begin(),c.shortcut_keys.end(),s.assist_key_bind);std::copy(c.shortcut_pads.begin(),c.shortcut_pads.end(),s.assist_pad_bind);
         const unsigned turbo_binding=c.legacy_preferences?7:4;
         s.assist_key_bind[turbo_binding]=c.turbo_key;s.assist_pad_bind[turbo_binding]=c.turbo_pad;
+        if(c.legacy_preferences){s.assist_key_bind[8]=c.turbo_alternate_key;s.assist_pad_bind[8]=c.turbo_alternate_pad;}
         s.assist_fast_forward_multiplier=DesktopConfig::turbo_multiplier;
         const bool launcher_sgb=c.sgb_requested;const auto launcher_boot=c.sgb_requested?c.sgb_boot:c.boot;
         std::snprintf(s.bios_path,sizeof s.bios_path,"%s",launcher_boot.c_str());
@@ -509,6 +516,7 @@ bool desktop_prepare(DesktopConfig& c,std::filesystem::path& rom,std::filesystem
         defaults.player_gamepad_guid[1][0]=0;defaults.player_gamepad_instance[1]=0;
         std::copy(fresh.shortcut_keys.begin(),fresh.shortcut_keys.end(),defaults.assist_key_bind);std::copy(fresh.shortcut_pads.begin(),fresh.shortcut_pads.end(),defaults.assist_pad_bind);
         defaults.assist_key_bind[turbo_binding]=fresh.turbo_key;defaults.assist_pad_bind[turbo_binding]=fresh.turbo_pad;
+        if(c.legacy_preferences){defaults.assist_key_bind[8]=fresh.turbo_alternate_key;defaults.assist_pad_bind[8]=fresh.turbo_alternate_pad;}
         defaults.assist_fast_forward_multiplier=DesktopConfig::turbo_multiplier;
         auto title=desktop_title(identity),config=(c.profile/"desktop.cfg").string(),cache=(c.profile/"rom.cfg").string();
         RecompLauncherCGameInfo gi{};launcher_profile_apply(options.model==gbcllr::Model::cgb?"gbc":"gb",&gi);
@@ -528,8 +536,8 @@ bool desktop_prepare(DesktopConfig& c,std::filesystem::path& rom,std::filesystem
             "A (alternate)","B (alternate)","Start (alternate)","Select (alternate)"};
         gi.virtual_button_labels=virtual_labels;gi.virtual_button_count=c.legacy_preferences?10:2;
         const char* labels[]={"Menu","Rewind","Save state","Load state","Turbo (hold)"};
-        const char* legacy_labels[]={"Menu","Rewind","Save state","Load state","Menu (alternate)","Save state (alternate)","Load state (alternate)","Turbo (hold)"};
-        gi.assist_binding_labels=c.legacy_preferences?legacy_labels:labels;gi.assist_binding_count=c.legacy_preferences?8:5;
+        const char* legacy_labels[]={"Menu","Rewind","Save state","Load state","Menu (alternate)","Save state (alternate)","Load state (alternate)","Turbo (hold)","Turbo (alternate)"};
+        gi.assist_binding_labels=c.legacy_preferences?legacy_labels:labels;gi.assist_binding_count=c.legacy_preferences?9:5;
         gi.assist_fast_forward_min=gi.assist_fast_forward_max=DesktopConfig::turbo_multiplier;
         std::vector<RecompLauncherCRomRevision> revisions;
         for(const auto& variant:gbcllr::title_definition().variants) {
@@ -564,6 +572,7 @@ bool desktop_prepare(DesktopConfig& c,std::filesystem::path& rom,std::filesystem
         std::copy_n(s.assist_key_bind,shortcut_count,c.shortcut_keys.begin());
         std::copy_n(s.assist_pad_bind,shortcut_count,c.shortcut_pads.begin());
         c.turbo_key=s.assist_key_bind[turbo_binding];c.turbo_pad=s.assist_pad_bind[turbo_binding];
+        if(c.legacy_preferences){c.turbo_alternate_key=s.assist_key_bind[8];c.turbo_alternate_pad=s.assist_pad_bind[8];}
         if(result!=0){c.persist();return false;}
         c.rom=selected;
         std::string selected_identity;

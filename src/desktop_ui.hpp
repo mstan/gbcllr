@@ -40,6 +40,7 @@ struct DesktopConfig {
     std::array<int,7> shortcut_keys{},shortcut_pads{};
     static constexpr int turbo_multiplier=2;
     int turbo_key=0,turbo_pad=0;
+    int turbo_alternate_key=0,turbo_alternate_pad=0;
     bool legacy_preferences=false; // Title data, never a player/backend switch.
     void import_legacy_preferences();
     std::filesystem::path profile;

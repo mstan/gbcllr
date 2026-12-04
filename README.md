@@ -90,7 +90,7 @@ Hold Tab for fixed 2x turbo during local play, and release it to return to
 normal speed. Its keyboard/controller binding is editable in Settings without
 an extra page, speed slider or toggle mode. Audio follows the faster timeline.
 Connected sessions retain their shared pacing. First-use legacy import also
-preserves the primary fast-forward binding.
+preserves both fast-forward bindings, including an editable alternate row.
 
 ## License
 
