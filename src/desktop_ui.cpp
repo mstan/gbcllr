@@ -36,6 +36,7 @@ DesktopConfig::DesktopConfig() {
     shortcut_pads[0]=1000+(1<<SDL_CONTROLLER_BUTTON_START)+(1<<SDL_CONTROLLER_BUTTON_BACK);
     legacy_preferences=gbcllr::title_definition().legacy_preferences;
     if(legacy_preferences) {
+        turbo_pad=101+2*SDL_CONTROLLER_AXIS_TRIGGERRIGHT;
         presentation.palette=1; // The old host's default DMG palette.
         keys[7]=SDL_SCANCODE_BACKSPACE;
         alternate_keys={SDL_SCANCODE_W,SDL_SCANCODE_S,SDL_SCANCODE_A,SDL_SCANCODE_D,
