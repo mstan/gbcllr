@@ -74,6 +74,16 @@ path to the existing `engine_revision`, `default` and
 and `boxart`. All declared files stay within the title checkout. Metadata and
 generated instruction code are emitted only into the build tree.
 
+Titles moving from gb-recompiled may declare `legacy_preferences: true`.
+This retains its keyboard/controller defaults and two binding slots for each
+Game Boy button, plus alternate Menu, Save state and Load state bindings. The
+extra bindings use recomp-ui's existing controller editor. Before a cartridge
+has a `desktop.cfg`, the engine reads `runtime_prefs.ini` beside the executable
+for these bindings and matching audio, window, palette, SGB and state-slot
+settings. Existing gbcllr settings take precedence. The original preferences
+file is never modified; unsupported keys are left there. This is a partial
+preference importer, not compatibility with every old host feature or state.
+
 ## License
 
 The engine's authored code is available under the MIT license. Third-party

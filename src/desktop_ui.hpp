@@ -36,7 +36,10 @@ struct DesktopConfig {
     bool coop_first_saved=false;
     bool coop_enabled=false,coop_enabled_saved=false,coop_shared=true;
     std::array<int,10> keys{},pads{};
-    std::array<int,4> shortcut_keys{},shortcut_pads{};
+    std::array<int,8> alternate_keys{},alternate_pads{};
+    std::array<int,7> shortcut_keys{},shortcut_pads{};
+    bool legacy_preferences=false; // Title data, never a player/backend switch.
+    void import_legacy_preferences();
     std::filesystem::path profile;
     std::filesystem::path package_profile; // Staged cartridge; preferences can still belong to the open launcher.
     std::filesystem::path profile_override;
