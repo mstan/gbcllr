@@ -412,10 +412,9 @@ bool desktop_prepare(DesktopConfig& c,std::filesystem::path& rom,std::filesystem
         gi.bios_verify_for_rom=desktop_verify_boot_for_rom;gi.bios_verify_ctx=&boot_context;
         gi.native_save_path=native_save_path;gi.native_save_path_ctx=&c;
         gi.config_path=config.c_str();gi.rom_cache_path=cache.c_str();gi.default_settings=&defaults;
-        gi.settings_bindings=1;gi.has_assist_tools=1;gi.assist_tools_note="Enable rewind and checkpoint shortcuts. The menu shortcut always works.";
+        gi.settings_bindings=1;
         const char* virtual_labels[]={"Virtual L","Virtual R"};gi.virtual_button_labels=virtual_labels;gi.virtual_button_count=2;
         const char* labels[]={"Menu","Rewind","Save state","Load state"};gi.assist_binding_labels=labels;gi.assist_binding_count=4;
-        gi.credits_text="Game Boy hardware: SameBoy by Lior Halphon and contributors.\nShared launcher: recomp-ui.\nRewind: rbengine.\ngbcllr is an experimental native framework.";
         std::vector<RecompLauncherCRomRevision> revisions;
         for(const auto& variant:gbcllr::title_definition().variants) {
             bool included=false;

@@ -131,7 +131,7 @@ class ReviewGame:
         return dict(screenshot='runtime/'+relative+'.bmp',checkpoint='runtime/'+relative+'.state',state=self.state(),binary_sha256=self.case['binary_sha256'])
 
 
-def run_ui(root):
+def run_ui(root,open_launcher=False):
     import tkinter as tk
     from tkinter import ttk,messagebox
     game=ReviewGame(root)
@@ -265,6 +265,7 @@ def run_ui(root):
     if game.manifest['scenarios']:describe(game.manifest['scenarios'][0])
     window.protocol('WM_DELETE_WINDOW',close)
     window.after(3000,autosave)
+    if open_launcher:window.after(100,lambda:safe(load))
     try:window.mainloop()
     finally:game.close()
 
@@ -289,4 +290,5 @@ def verify(root):
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--root',required=True,type=Path);p.add_argument('--verify',action='store_true')
-    a=p.parse_args();verify(a.root.resolve())if a.verify else run_ui(a.root.resolve())
+    p.add_argument('--open-launcher',action='store_true',help='Open the selected launcher when explicitly requested')
+    a=p.parse_args();verify(a.root.resolve())if a.verify else run_ui(a.root.resolve(),a.open_launcher)

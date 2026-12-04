@@ -60,13 +60,13 @@ int package_get(void* p,int i,RecompLauncherCModPackage* out) {
  if(c.dx_package&&i==1){
   copy(out->id,c.dx_package->id);copy(out->version,c.dx_package->version);copy(out->name,"DX color");copy(out->author,dx_author(c));
   const bool installed=std::filesystem::exists(c.package_profile/"native-dx-package.gbmod");
-  copy(out->description,c.dx_package->description);copy(out->status,installed?"Installed native mod; applies on next start":"Bundled native mod; applies on next start");out->enabled=c.colorization;out->removable=installed;return 1;
+  copy(out->description,c.dx_package->description);copy(out->status,installed?"Installed native mod; applies on next start":"Included with the app; applies on next start");out->enabled=c.colorization;out->removable=installed;return 1;
  }
  copy(out->id,c.package->id);copy(out->version,c.package->version);copy(out->name,megaman(c)||xtreme2(c)||gen2(c)||extended(c)?"Native enhancements":"Widescreen");
  copy(out->author,author(c));
  copy(out->description,extended(c)?"Choose widescreen,Extended content and optional expanded encounters.":oracle(c)?"Reveal more of large rooms and their actors. Other scenes retain the original view.":(c.package&&c.package->feature.plugin=="gbcllr.gen1.adaptive-view")?"Expand the qualified Pallet field and its native actors. Other scenes retain the original view.":gen2(c)?"Expand the qualified Cherrygrove field and its native objects. Other scenes retain the original view.":"Expand the world, enemy range and HUD to your window.");
  bool installed=std::filesystem::exists(c.package_profile/"native-package.gbmod");
- copy(out->status,installed?"Installed package":"Bundled package");out->removable=installed;out->enabled=c.adaptive||c.gift_enabled||(extended(c)&&c.extended_content)||((xtreme2(c)||megaman(c))&&(c.weapon_cycle||c.smooth_gameplay||c.no_flicker||c.coop_enabled));return 1;
+ copy(out->status,installed?"Installed package":"Included with the app");out->removable=installed;out->enabled=c.adaptive||c.gift_enabled||(extended(c)&&c.extended_content)||((xtreme2(c)||megaman(c))&&(c.weapon_cycle||c.smooth_gameplay||c.no_flicker||c.coop_enabled));return 1;
 }
 int feature_get(void* p,int i,RecompLauncherCModFeature* out) {
  auto& c=config(p);if(!out||i<0||i>=feature_count(p))return 0;*out={};
