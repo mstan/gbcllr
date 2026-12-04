@@ -134,6 +134,8 @@ static bool llr_can_chain(GB_gameboy_t *gb, uint16_t pc, uint32_t offset)
 static void GB_instruction_end(GB_gameboy_t *gb) { (void)gb; }
 static void GB_set_running_thread(GB_gameboy_t *gb) { (void)gb; }
 static uint8_t llr_fetch_opcode(GB_gameboy_t *gb) { (void)gb; return 0; }
+static void llr_record_miss(GB_gameboy_t *gb, uint8_t opcode)
+{ gb->llr_native_uncovered=true; gb->llr_uncovered_pc=gb->pc-1; gb->llr_uncovered_opcode=opcode; gb->llr_uncovered_offset=gb->llr_fetch_offset; }
 static void (*opcodes[256])(GB_gameboy_t*,uint8_t);
 #include "llr_program.inc"
 int main(void) {

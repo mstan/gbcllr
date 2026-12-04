@@ -226,11 +226,11 @@ int option_set(void* p,const char* package,const char* f,const char* option,cons
 }
 int commit(void* p,const char* image) {
  auto& c=config(p);try {
-  if(c.package&&(!image||gbcllr::sha256(gbcllr::read_file(image))!=c.package->target))throw std::runtime_error("This package targets another cartridge revision.");
+  desktop_stage_cartridge(c,image?image:"");
   c.session_mods=true;c.persist();c.mod_error.clear();return 1;
  }catch(const std::exception& e){c.mod_error=e.what();return 0;}
 }
-int commit_netplay(void* p,const char*) {auto& c=config(p);if(c.sgb_requested){c.mod_error="SGB compatibility sessions are available in offline play only. Disable SGB for the next start before linked play.";return 0;}if(extended(c)&&c.extended_content){c.mod_error="Extended content is not yet available for linked play.";return 0;}if(c.gift_enabled){c.mod_error="Native gifts are available in offline play only. Unqueue the gift before linked play.";return 0;}c.session_mods=xtreme2(c)&&c.coop_enabled;return 1;}
+int commit_netplay(void* p,const char* image) {auto& c=config(p);try {desktop_stage_cartridge(c,image?image:"");}catch(const std::exception& e){c.mod_error=e.what();return 0;}if(c.sgb_requested){c.mod_error="SGB compatibility sessions are available in offline play only. Disable SGB for the next start before linked play.";return 0;}if(extended(c)&&c.extended_content){c.mod_error="Extended content is not yet available for linked play.";return 0;}if(c.gift_enabled){c.mod_error="Native gifts are available in offline play only. Unqueue the gift before linked play.";return 0;}c.session_mods=xtreme2(c)&&c.coop_enabled;return 1;}
 int install(void* p,const char* path) {
  auto& c=config(p);try {
   if(!c.package||!path)throw std::runtime_error("Choose a native package for this cartridge.");

@@ -1701,6 +1701,33 @@ static bool llr_can_chain(GB_gameboy_t *gb, uint16_t pc, uint32_t offset)
 #endif
 }
 
+static void llr_record_miss(GB_gameboy_t *gb, uint8_t opcode)
+{
+    const uint16_t pc = gb->pc - 1;
+    if (!gb->llr_native_uncovered) {
+        gb->llr_native_uncovered = true;
+        gb->llr_uncovered_pc = pc;
+        gb->llr_uncovered_opcode = opcode;
+        gb->llr_uncovered_offset = gb->llr_fetch_offset;
+    }
+    for (unsigned i = 0; i < gb->llr_miss_count; ++i) {
+        if (gb->llr_misses[i].pc == pc && gb->llr_misses[i].opcode == opcode &&
+            gb->llr_misses[i].offset == gb->llr_fetch_offset) {
+            ++gb->llr_misses[i].hits;
+            return;
+        }
+    }
+    if (gb->llr_miss_count == sizeof gb->llr_misses / sizeof gb->llr_misses[0]) {
+        ++gb->llr_unlisted_misses;
+        return;
+    }
+    const unsigned i = gb->llr_miss_count++;
+    gb->llr_misses[i].pc = pc;
+    gb->llr_misses[i].opcode = opcode;
+    gb->llr_misses[i].offset = gb->llr_fetch_offset;
+    gb->llr_misses[i].hits = 1;
+}
+
 #include "llr_program.inc"
 
 void GB_cpu_run(GB_gameboy_t *gb)
@@ -1822,12 +1849,7 @@ void GB_cpu_run(GB_gameboy_t *gb)
             gb->llr_native_count += native_count;
         }
         else {
-            if (gb->llr_native_enabled && !gb->llr_native_uncovered) {
-                gb->llr_native_uncovered = true;
-                gb->llr_uncovered_pc = gb->pc - 1;
-                gb->llr_uncovered_opcode = opcode;
-                gb->llr_uncovered_offset = gb->llr_fetch_offset;
-            }
+            if (gb->llr_native_enabled) llr_record_miss(gb, opcode);
 #if GBCLLR_STOP_ON_MISS
             if (gb->llr_native_enabled) return;
 #endif

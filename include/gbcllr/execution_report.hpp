@@ -25,7 +25,8 @@ public:
         if(!enabled_)return;
         try {
             uint64_t native=0,interpreted=0;
-            for(const auto& stats:snapshot_()) {
+            const auto snapshots=snapshot_();
+            for(const auto& stats:snapshots) {
                 native+=stats.instructions_native;
                 interpreted+=stats.instructions_fallback;
             }
@@ -36,6 +37,20 @@ public:
                 <<" native_share="<<std::setprecision(2)<<(total?100.0L*native/total:0.0L)
                 <<"% implementation=opcode-specialization\n";
             std::clog<<line.str();
+            unsigned machine=0;
+            for(const auto& stats:snapshots) {
+                std::ostringstream sites;sites.imbue(std::locale::classic());
+                sites<<"Interpreter miss sites ("<<context_<<", machine="<<machine++
+                     <<"): listed="<<stats.misses.size()<<" unlisted_hits="<<stats.unlisted_misses
+                     <<" native_enabled="<<stats.native_enabled<<" capacity=64\n";
+                for(const auto& miss:stats.misses) {
+                    sites<<"  pc=0x"<<std::hex<<std::setw(4)<<std::setfill('0')<<miss.pc
+                         <<" offset=0x"<<std::setw(8)<<miss.offset
+                         <<" opcode=0x"<<std::setw(2)<<unsigned(miss.opcode)
+                         <<std::dec<<" hits="<<miss.hits<<'\n';
+                }
+                std::clog<<sites.str();
+            }
         } catch(...) {
             std::clog<<"Execution share ("<<context_<<"): unavailable\n";
         }

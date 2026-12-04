@@ -38,6 +38,17 @@ struct Stats {
     uint16_t pc, rom_bank;
     uint64_t instructions_chained;
 };
+struct InterpreterMiss {
+    uint32_t offset;
+    uint16_t pc;
+    uint8_t opcode;
+    uint64_t hits;
+};
+struct ExecutionStats : Stats {
+    std::vector<InterpreterMiss> misses;
+    uint64_t unlisted_misses=0;
+    bool native_enabled=true;
+};
 struct Registers { uint16_t af, bc, de, hl, sp, pc; uint8_t ime; };
 struct SerialPort {
     bool active, internal_clock, data_out;
@@ -105,6 +116,7 @@ public:
     bool restore(std::span<const uint8_t> bytes, std::string& error);
     std::string digest() const;
     Stats stats() const;
+    ExecutionStats execution_stats() const; // Exit-only host diagnostics, not snapshot state.
     std::string audio_costs() const;
     std::string headroom_costs() const;
     void headroom_report(const std::string& prefix) const; // Cumulative host cost counters; never simulation state.

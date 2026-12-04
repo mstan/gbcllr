@@ -164,7 +164,7 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
 #ifdef GBCLLR_NETPLAY
     std::unique_ptr<gbcllr::NetSession> net;
     gbcllr::ExecutionExitReport execution_report(network_coop?"network-coop":"network-cable",[&] {
-        return net?net->execution_stats():std::vector<gbcllr::Stats>{};
+        return net?net->execution_stats():std::vector<gbcllr::ExecutionStats>{};
     },linked!=nullptr);
     if(linked) {
         auto options=linked->options;auto observe=options.present;auto observe_view=options.present_view;
