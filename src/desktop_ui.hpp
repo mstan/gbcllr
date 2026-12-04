@@ -6,6 +6,13 @@
 #include <memory>
 struct DesktopNetStart;
 struct DesktopNetLobby;
+struct DesktopSaveLookup {
+    std::filesystem::path image,profile;
+    uintmax_t size=0;
+    std::filesystem::file_time_type modified;
+    std::string identity;
+    bool extended=false;
+};
 
 struct DesktopConfig {
     int scale=4,fullscreen=0,volume=100,source=1,deadzone=15,state_slot=1;
@@ -31,9 +38,11 @@ struct DesktopConfig {
     std::array<int,10> keys{},pads{};
     std::array<int,4> shortcut_keys{},shortcut_pads{};
     std::filesystem::path profile;
+    std::filesystem::path package_profile; // Staged cartridge; preferences can still belong to the open launcher.
     std::filesystem::path profile_override;
-    bool require_compiled=true;
+    bool require_compiled=true,launcher_used=false;
     std::string package_identity,native_save_cache;
+    std::optional<DesktopSaveLookup> native_save_lookup;
     std::optional<std::filesystem::path> save_override; // Original caller intent, retained on launcher/retry loops.
     std::filesystem::path package_override;
     std::filesystem::path bundled_package;
