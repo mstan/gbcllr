@@ -797,6 +797,9 @@ bool Machine::restore_state(std::span<const uint8_t> data,std::string& error,boo
         staged->gb.llr_native_count=impl_->gb.llr_native_count;
         staged->gb.llr_fallback_count=impl_->gb.llr_fallback_count;
         staged->gb.llr_chained_count=impl_->gb.llr_chained_count;
+        std::copy(std::begin(impl_->gb.llr_misses),std::end(impl_->gb.llr_misses),std::begin(staged->gb.llr_misses));
+        staged->gb.llr_miss_count=impl_->gb.llr_miss_count;
+        staged->gb.llr_unlisted_misses=impl_->gb.llr_unlisted_misses;
         staged->gb.llr_native_uncovered=impl_->gb.llr_native_uncovered;
         staged->gb.llr_uncovered_pc=impl_->gb.llr_uncovered_pc;
         staged->gb.llr_uncovered_opcode=impl_->gb.llr_uncovered_opcode;
@@ -838,6 +841,15 @@ Stats Machine::stats() const {
     auto& g=impl_->gb;
     uint16_t bank=g.pc<0x4000?g.mbc_rom0_bank:g.pc<0x8000?g.mbc_rom_bank:UINT16_MAX;
     return {impl_->cooperative_active?impl_->cooperative_tick:impl_->ticks,g.llr_native_count,g.llr_fallback_count,g.pc,bank,g.llr_chained_count};
+}
+ExecutionStats Machine::execution_stats() const {
+    ExecutionStats result;static_cast<Stats&>(result)=stats();
+    const auto& g=impl_->gb;result.native_enabled=g.llr_native_enabled;
+    result.unlisted_misses=g.llr_unlisted_misses;
+    for(unsigned i=0;i<g.llr_miss_count;++i) {
+        const auto& m=g.llr_misses[i];result.misses.push_back({m.offset,m.pc,m.opcode,m.hits});
+    }
+    return result;
 }
 std::span<const uint32_t> Machine::pixels() const {
     // Completed native-mod frames already own their observation boundary.

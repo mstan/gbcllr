@@ -1019,12 +1019,7 @@ struct OracleNativeMods::Impl {
    !c.wram[0xba0]&&!c.wram[0xbcb]&&!c.wram[0x4ab]&&!c.hram[variant?0x23:0x25]&&
    cold_progress(progress,c,group,id)&&
    (battery.empty()||std::equal(battery.begin(),battery.end(),c.eram));};
-  if(!ready()){
-   if(record){std::array<uint8_t,4> checks{uint8_t(cold_progress(progress,c,group,id)),
-    uint8_t(battery.empty()||std::equal(battery.begin(),battery.end(),c.eram)),
-    uint8_t(modifier),c.hram[variant?0x23:0x25]};write_file_atomic(std::filesystem::path(fixtures)/"refusal.bin",checks);}
-   return false;
-  }
+  if(!ready())return false;
   auto resume=guest->debug_registers();resume.pc=uint16_t(parent);resume.sp=uint16_t(sp+2);resume.ime=registers.ime;
   guest->debug_registers(resume);std::array<uint8_t,1> video{lcdc};guest->debug_write(0xff40,video);
   c=guest->presentation_context();shadow(c,id);

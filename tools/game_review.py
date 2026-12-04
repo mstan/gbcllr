@@ -91,6 +91,11 @@ class ReviewGame:
         argv=[str(exe),'--rom',case['rom'],'--model',case['model'],'--window','--launcher','--profile',str(profile)]
         if case.get('boot'):argv+=['--boot-rom',case['boot']]
         if case.get('mod'):argv+=['--mod-package',case['mod']]
+        if case.get('profile_root'):
+            # Exercise the app's normal per-cartridge profiles in isolated data.
+            data_root=str(Path(case['profile_root']).resolve())
+            env['APPDATA']=data_root;env['XDG_DATA_HOME']=data_root
+            profile_arg=argv.index('--profile');del argv[profile_arg:profile_arg+2]
         if self.headless:argv.append('--mute')
         self.process=subprocess.Popen(argv,cwd=exe.parent,env=env,stdout=self.logs[0],stderr=self.logs[1],creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
         self.serial=0
@@ -99,6 +104,7 @@ class ReviewGame:
 
     def finish_start(self):
         if self.process.poll() is not None:raise RuntimeError('The test launcher or game closed; see its runtime logs.')
+        if self.case.get('launcher_only'):return True
         if not(self.control/'endpoint.json').is_file():return False
         case=self.case;state=self.command('state')
         if state['rom']!=case['rom_sha256']:raise RuntimeError('The loaded cartridge does not match this review scene.')
@@ -125,7 +131,7 @@ class ReviewGame:
         return dict(screenshot='runtime/'+relative+'.bmp',checkpoint='runtime/'+relative+'.state',state=self.state(),binary_sha256=self.case['binary_sha256'])
 
 
-def run_ui(root):
+def run_ui(root,open_launcher=False):
     import tkinter as tk
     from tkinter import ttk,messagebox
     game=ReviewGame(root)
@@ -200,7 +206,7 @@ def run_ui(root):
         describe(case)
         def finish():
             try:
-                if game.finish_start():status.set('Paused and ready. Click Play here, then click the game window.')
+                if game.finish_start():status.set('Launcher ready. Complete the steps and record your result.' if case.get('launcher_only') else 'Paused and ready. Click Play here, then click the game window.')
                 else:window.after(100,finish)
             except Exception as error:status.set(str(error))
         window.after(100,finish)
@@ -217,14 +223,20 @@ def run_ui(root):
     def record(value):
         nonlocal pending_notes
         save_draft();case=current[0]
-        game.pause()
-        prefix=datetime.now().strftime('%Y%m%d-%H%M%S-%f')+'-'+case['id']
-        evidence=game.capture(prefix)
+        if not case:raise RuntimeError('Open this check first, then record what you observed.')
+        if game.process and game.process.poll() is None and (game.control/'endpoint.json').is_file():
+            game.pause()
+            prefix=datetime.now().strftime('%Y%m%d-%H%M%S-%f')+'-'+case['id']
+            evidence=game.capture(prefix)
+        else:
+            # A launcher check may finish, fail or be deferred before Play.
+            # Preserve the human result without requiring a gameplay launch.
+            evidence=dict(stage='launcher',binary_sha256=case['binary_sha256'])
         staged=deepcopy(notes)
         row=staged['scenarios'].setdefault(case['id'],dict(observations=[]))
         row['observations'].append(dict(at=stamp(),status=value,note=text.get('1.0','end-1c'),**evidence))
         staged['updated']=stamp();pending_notes=staged;flush_notes();describe(case)
-        status.set('Paused. Saved '+value+' with screenshot. Notes: observations.json')
+        status.set('Saved '+value+'. Notes: observations.json')
 
     ttk.Button(controls,text='Open launcher',command=lambda:safe(load)).pack(side='left',padx=3)
     ttk.Button(controls,text='Restart',command=lambda:safe(restart)).pack(side='left',padx=3)
@@ -250,8 +262,10 @@ def run_ui(root):
         try:game.close()
         except Exception as error:status.set(str(error));return
         window.destroy()
+    if game.manifest['scenarios']:describe(game.manifest['scenarios'][0])
     window.protocol('WM_DELETE_WINDOW',close)
     window.after(3000,autosave)
+    if open_launcher:window.after(100,lambda:safe(load))
     try:window.mainloop()
     finally:game.close()
 
@@ -276,4 +290,5 @@ def verify(root):
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--root',required=True,type=Path);p.add_argument('--verify',action='store_true')
-    a=p.parse_args();verify(a.root.resolve())if a.verify else run_ui(a.root.resolve())
+    p.add_argument('--open-launcher',action='store_true',help='Open the selected launcher when explicitly requested')
+    a=p.parse_args();verify(a.root.resolve())if a.verify else run_ui(a.root.resolve(),a.open_launcher)

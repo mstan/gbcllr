@@ -684,6 +684,14 @@ struct GB_gameboy_internal_s {
         uint32_t llr_cycle_budget;
         uint32_t llr_cpu_extra_budget; /* Elective CPU-only VBlank headroom; serialized by owner. */
         uint64_t llr_native_count, llr_fallback_count;
+        struct {
+            uint32_t offset;
+            uint16_t pc;
+            uint8_t opcode;
+            uint64_t hits;
+        } llr_misses[64]; /* Bounded host diagnostics, outside guest save state. */
+        unsigned llr_miss_count;
+        uint64_t llr_unlisted_misses;
         uint64_t llr_chained_count;
         uint32_t llr_fetch_offset;
         uint64_t llr_tick_base;

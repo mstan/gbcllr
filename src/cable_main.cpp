@@ -42,7 +42,7 @@ int main(int argc,char** argv) {try {
     std::array images{gbcllr::read_file(rom[0]),gbcllr::read_file(rom[1])};
     for(unsigned i=0;i<2;++i)if(!package[i].empty())options[i].mods.push_back(gbcllr::read_mod_package(package[i],gbcllr::sha256(images[i])).feature);
     gbcllr::CablePair pair(images[0],options[0],images[1],options[1],schedule);
-    gbcllr::ExecutionExitReport execution_report("cable",[&]{return std::array{pair.machine(0).stats(),pair.machine(1).stats()};});
+    gbcllr::ExecutionExitReport execution_report("cable",[&]{return std::array{pair.machine(0).execution_stats(),pair.machine(1).execution_stats()};});
     for(unsigned i=0;i<2;++i)if(!state[i].empty()) {
         std::string error;
         if(!pair.machine(i).restore(gbcllr::read_file(state[i]),error))throw std::runtime_error(error);

@@ -427,9 +427,9 @@ std::string NetSession::diagnostics() const {
     auto s=stats();return std::string(text)+" tick="+std::to_string(s.tick)+" confirmed="+std::to_string(s.confirmed)+
         " held="+std::to_string(settled())+" drained="+std::to_string(drained());
 }
-std::vector<Stats> NetSession::execution_stats() const {
-    if(impl_->world)return {impl_->world->stats()};
-    if(impl_->cable)return {impl_->cable->machine(0).stats(),impl_->cable->machine(1).stats()};
+std::vector<ExecutionStats> NetSession::execution_stats() const {
+    if(impl_->world)return {impl_->world->execution_stats()};
+    if(impl_->cable)return {impl_->cable->machine(0).execution_stats(),impl_->cable->machine(1).execution_stats()};
     return {};
 }
 const CablePair& NetSession::pair() const {if(!ready()||impl_->coop)throw std::runtime_error("this session has no active cable pair");return *impl_->cable;}
