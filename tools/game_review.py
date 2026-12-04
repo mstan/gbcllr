@@ -262,6 +262,7 @@ def run_ui(root):
         try:game.close()
         except Exception as error:status.set(str(error));return
         window.destroy()
+    if game.manifest['scenarios']:describe(game.manifest['scenarios'][0])
     window.protocol('WM_DELETE_WINDOW',close)
     window.after(3000,autosave)
     try:window.mainloop()
