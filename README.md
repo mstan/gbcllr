@@ -83,6 +83,14 @@ for these bindings and matching audio, window, palette, SGB and state-slot
 settings. Existing gbcllr settings take precedence. The original preferences
 file is never modified; unsupported keys are left there. This is a partial
 preference importer, not compatibility with every old host feature or state.
+The import works when the new build is installed into the old game folder;
+it does not search elsewhere and is skipped on Android.
+
+Hold Tab for fixed 2x turbo during local play, and release it to return to
+normal speed. Its keyboard/controller binding is editable in Settings without
+an extra page, speed slider or toggle mode. Audio follows the faster timeline.
+Connected sessions retain their shared pacing. First-use legacy import also
+preserves the primary fast-forward binding.
 
 ## License
 

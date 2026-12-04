@@ -154,10 +154,20 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
     uint32_t tick=0;bool running=true,paused=false,suppress_inputs=true,return_to_launcher=false,closing=false;
     DesktopReview review(solo!=nullptr);
     uint8_t local_buttons=0,local_virtual=0;std::array<bool,7> pad_shortcuts{};
+    bool turbo_active=false;unsigned turbo_audio_phase=0;
     auto play_audio=[&](std::span<const int16_t> samples) {
         if(audio&&!muted&&c.audio&&(c.volume>0||qa)&&!closing) {
             std::vector<int16_t> scaled;
-            if(c.volume<100){scaled.assign(samples.begin(),samples.end());for(auto& v:scaled)v=int16_t(int(v)*c.volume/100);samples=scaled;}
+            if(turbo_active) {
+                // Keep stereo pairs together while playing the complete game's
+                // audio timeline at the fixed host speed, without queue growth.
+                scaled.reserve(samples.size()/DesktopConfig::turbo_multiplier+2);
+                for(size_t i=0;i+1<samples.size();i+=2)if(turbo_audio_phase++%DesktopConfig::turbo_multiplier==0) {
+                    scaled.push_back(samples[i]);scaled.push_back(samples[i+1]);
+                }
+                samples=scaled;
+            }
+            if(c.volume<100){if(!turbo_active)scaled.assign(samples.begin(),samples.end());for(auto& v:scaled)v=int16_t(int(v)*c.volume/100);samples=scaled;}
             if(SDL_QueueAudio(audio,samples.data(),samples.size()*sizeof(int16_t)))throw std::runtime_error(SDL_GetError());
         } else if(audio)SDL_ClearQueuedAudio(audio);
     };
@@ -496,6 +506,16 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
         if(!qa&&!(SDL_GetWindowFlags(window.get())&SDL_WINDOW_INPUT_FOCUS))buttons=partner_buttons=virtual_buttons=partner_virtual=0;
         if(qa&&qa->input&&solo)buttons=qa->input(qa->context,tick,*solo);
         if(review.active()&&!review.hold&&c.source==0)buttons=review.held_buttons;
+        // Connected sessions keep their shared pacing. Turbo changes only a
+        // local player's host clock; it never skips logical frames or inputs.
+        const bool turbo=solo&&!paused&&!review.hold&&!suppress_inputs&&
+            (qa||(SDL_GetWindowFlags(window.get())&SDL_WINDOW_INPUT_FOCUS))&&
+            (pressed(c.turbo_key)||pad_binding(pad.get(),c.turbo_pad,c.deadzone));
+        if(turbo!=turbo_active) {
+            turbo_active=turbo;turbo_audio_phase=0;
+            next=double(SDL_GetPerformanceCounter())/SDL_GetPerformanceFrequency();
+            if(audio)SDL_ClearQueuedAudio(audio);
+        }
         local_buttons=paused?0:buttons;
         local_virtual=paused?0:virtual_buttons;
         std::vector<int16_t> frame_pcm;
@@ -589,7 +609,8 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
 #ifdef GBCLLR_NETPLAY
         if(net&&tick==previous_tick){SDL_Delay(1);continue;}
 #endif
-        next+=70224.0/4194304.0;double now=double(SDL_GetPerformanceCounter())/SDL_GetPerformanceFrequency();
+        next+=70224.0/4194304.0/(turbo_active?DesktopConfig::turbo_multiplier:1);
+        double now=double(SDL_GetPerformanceCounter())/SDL_GetPerformanceFrequency();
         if(next>now)SDL_Delay(uint32_t((next-now)*1000));else if(now-next>0.25)next=now;
         if(audio&&SDL_GetQueuedAudioSize(audio)>48000*4/4)SDL_ClearQueuedAudio(audio);
     }
