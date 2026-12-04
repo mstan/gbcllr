@@ -128,6 +128,7 @@ void DesktopConfig::import_legacy_preferences() {
 void DesktopConfig::load() {
     import_legacy_preferences();
     std::ifstream file(profile/"desktop.cfg");std::string line;
+    const bool existing=file.is_open();bool turbo_key_saved=false,turbo_pad_saved=false;
     while(std::getline(file,line)) {
         std::istringstream in(line);std::string key;int n;
         if(!(in>>key))continue;
@@ -157,8 +158,8 @@ void DesktopConfig::load() {
             else if(key=="coop_shared")coop_shared=n!=0;
             else if(key=="deadzone")deadzone=std::clamp(n,0,100);
             else if(key=="state_slot")state_slot=std::clamp(n,1,10);
-            else if(key=="turbo_key")turbo_key=n>=0&&n<SDL_NUM_SCANCODES?n:0;
-            else if(key=="turbo_pad")turbo_pad=std::max(0,n);
+            else if(key=="turbo_key"){turbo_key=n>=0&&n<SDL_NUM_SCANCODES?n:0;turbo_key_saved=true;}
+            else if(key=="turbo_pad"){turbo_pad=std::max(0,n);turbo_pad_saved=true;}
             else if(key=="turbo_alternate_key")turbo_alternate_key=n>=0&&n<SDL_NUM_SCANCODES?n:0;
             else if(key=="turbo_alternate_pad")turbo_alternate_pad=std::max(0,n);
             else if(key=="audio")audio=n!=0;
@@ -187,6 +188,15 @@ void DesktopConfig::load() {
     for(auto& key:partner_keys)if(key>=SDL_NUM_SCANCODES)key=0;
     for(auto& key:alternate_keys)if(key>=SDL_NUM_SCANCODES)key=0;
     for(auto& key:shortcut_keys)if(key>=SDL_NUM_SCANCODES)key=0;
+    // A profile saved before turbo existed keeps its own use of the default
+    // turbo key/button; turbo then starts unbound and is set in Settings.
+    const auto bound=[&](int code,const auto& gameplay,const auto& alternate,const auto& partner,const auto& shortcut) {
+        const auto has=[code](auto first,auto last){return std::find(first,last,code)!=last;};
+        return has(gameplay.begin(),gameplay.end())||(legacy_preferences&&has(alternate.begin(),alternate.end()))||
+            has(partner.begin(),partner.end())||has(shortcut.begin(),shortcut.begin()+(legacy_preferences?shortcut.size():4u));
+    };
+    if(existing&&!turbo_key_saved&&turbo_key>0&&bound(turbo_key,keys,alternate_keys,partner_keys,shortcut_keys))turbo_key=0;
+    if(existing&&!turbo_pad_saved&&turbo_pad>0&&bound(turbo_pad,pads,alternate_pads,partner_pads,shortcut_pads))turbo_pad=0;
 }
 void DesktopConfig::persist() const {
     std::ostringstream out;
