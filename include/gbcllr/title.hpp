@@ -10,6 +10,7 @@ struct TitleVariant {
 struct TitleDefinition {
     std::string_view id,name,default_key;
     std::span<const TitleVariant> variants;
+    bool legacy_preferences=false; // Old gb-recompiled controls and adjacent runtime_prefs.ini.
 };
 const TitleDefinition& title_definition();
 const TitleVariant* title_variant(std::string_view sha256);

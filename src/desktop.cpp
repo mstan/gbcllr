@@ -153,7 +153,7 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
     std::unique_ptr<SDL_GameController,decltype(&SDL_GameControllerClose)> partner_pad(cooperative?selected_pad(c,true,pad.get()):nullptr,SDL_GameControllerClose);
     uint32_t tick=0;bool running=true,paused=false,suppress_inputs=true,return_to_launcher=false,closing=false;
     DesktopReview review(solo!=nullptr);
-    uint8_t local_buttons=0,local_virtual=0;std::array<bool,4> pad_shortcuts{};
+    uint8_t local_buttons=0,local_virtual=0;std::array<bool,7> pad_shortcuts{};
     auto play_audio=[&](std::span<const int16_t> samples) {
         if(audio&&!muted&&c.audio&&(c.volume>0||qa)&&!closing) {
             std::vector<int16_t> scaled;
@@ -385,7 +385,7 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
     else if(network_coop)extra_items.push_back({"linked.lobby","Co-op","Return to lobby","Finish the session and retain confirmed host progress.",RECOMP_RUNTIME_UI_ACTION});
     else if(solo)extra_items.insert(extra_items.end(),std::begin(linked_items),std::end(linked_items));
 #endif
-    extra_items.push_back({"support.report","Support","Save bug report (F10)","Save a local ZIP with recent play, checkpoint, settings, log and screenshot.",RECOMP_RUNTIME_UI_ACTION});
+    extra_items.push_back({"support.report","Support","Save bug report","Save a local ZIP with recent play, checkpoint, settings, log and screenshot.",RECOMP_RUNTIME_UI_ACTION});
     extra_items.push_back({"support.folder","Support","Open diagnostics folder",nullptr,RECOMP_RUNTIME_UI_ACTION});
     extra_items.push_back({"support.recording","Support","Automatic recording on next start","Bounded local replay history. No files are uploaded.",RECOMP_RUNTIME_UI_BOOL,0,1,1});
     menu.extra_items=extra_items.data();menu.extra_item_count=extra_items.size();
@@ -424,7 +424,6 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
                 (!partner_pad||!SDL_GameControllerGetAttached(partner_pad.get())))partner_pad.reset(selected_pad(c,true,pad.get()));
             if(e.type==SDL_KEYDOWN||e.type==SDL_KEYUP) {
                 bool down=e.type==SDL_KEYDOWN;int key=e.key.keysym.scancode;
-                if(key==SDL_SCANCODE_F10){if(down&&!e.key.repeat)save_report();continue;}
                 if(key==SDL_SCANCODE_RETURN||key==SDL_SCANCODE_KP_ENTER){
                     if(!down)fullscreen_enter=false;
                     if(down&&(e.key.keysym.mod&KMOD_ALT)){
@@ -434,7 +433,7 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
                     }
                     if(down&&fullscreen_enter)continue;
                 }
-                if(key==c.shortcut_keys[0]) {
+                if(key==c.shortcut_keys[0]||(c.legacy_preferences&&c.shortcut_keys[4]>0&&key==c.shortcut_keys[4])) {
 #ifdef RECOMP_LAUNCHER
                     if(paused&&key==SDL_SCANCODE_ESCAPE){recomp_runtime_ui_handle_input(ui,RECOMP_RUNTIME_UI_INPUT_BACK,down,e.key.repeat);continue;}
 #endif
@@ -448,8 +447,8 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
                     if(action>=0&&!recomp_runtime_ui_wants_text_input(ui))recomp_runtime_ui_handle_input(ui,RecompRuntimeUiInput(action),down,e.key.repeat);
 #endif
                 } else if(c.shortcuts&&down&&!e.key.repeat) {
-                    if(key==c.shortcut_keys[2])checkpoint(false);
-                    if(key==c.shortcut_keys[3])checkpoint(true);
+                    if(key==c.shortcut_keys[2]||(c.legacy_preferences&&c.shortcut_keys[5]>0&&key==c.shortcut_keys[5]))checkpoint(false);
+                    if(key==c.shortcut_keys[3]||(c.legacy_preferences&&c.shortcut_keys[6]>0&&key==c.shortcut_keys[6]))checkpoint(true);
                 }
             }
 #ifdef RECOMP_LAUNCHER
@@ -466,13 +465,13 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
         const auto* keys=SDL_GetKeyboardState(nullptr);
         if(qa&&qa->keyboard)keys=qa->keyboard(qa->context,keys);
         auto pressed=[&](int key){return key>0&&keys[key]&&!(fullscreen_enter&&(key==SDL_SCANCODE_RETURN||key==SDL_SCANCODE_KP_ENTER));};
-        std::array<bool,4> shortcuts{};
-        for(unsigned i=0;i<4;++i)shortcuts[i]=pad_binding(pad.get(),c.shortcut_pads[i],c.deadzone,true);
-        if(shortcuts[0]&&!pad_shortcuts[0])toggle=true;
+        std::array<bool,7> shortcuts{};
+        for(unsigned i=0;i<(c.legacy_preferences?shortcuts.size():4u);++i)shortcuts[i]=pad_binding(pad.get(),c.shortcut_pads[i],c.deadzone,!c.legacy_preferences);
+        if((shortcuts[0]&&!pad_shortcuts[0])||(shortcuts[4]&&!pad_shortcuts[4]))toggle=true;
         if(toggle)toggle_menu();
         if(!paused&&c.shortcuts) {
-            if(shortcuts[2]&&!pad_shortcuts[2])checkpoint(false);
-            if(shortcuts[3]&&!pad_shortcuts[3])checkpoint(true);
+            if((shortcuts[2]&&!pad_shortcuts[2])||(shortcuts[5]&&!pad_shortcuts[5]))checkpoint(false);
+            if((shortcuts[3]&&!pad_shortcuts[3])||(shortcuts[6]&&!pad_shortcuts[6]))checkpoint(true);
         }
         pad_shortcuts=shortcuts;
         int width=0,height=0;SDL_GetRendererOutputSize(renderer.get(),&width,&height);
@@ -485,6 +484,8 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
         uint8_t buttons=0,partner_buttons=0,virtual_buttons=0,partner_virtual=0;constexpr unsigned bits[]={2,3,1,0,4,5,7,6};
         for(unsigned i=0;i<8;++i)if((c.source==1&&pressed(c.keys[i]))||
             (c.source>=2&&pad_binding(pad.get(),c.pads[i],c.deadzone)))buttons|=1<<bits[i];
+        if(c.legacy_preferences)for(unsigned i=0;i<8;++i)if((c.source==1&&pressed(c.alternate_keys[i]))||
+            (c.source>=2&&pad_binding(pad.get(),c.alternate_pads[i],c.deadzone)))buttons|=1<<bits[i];
         if(cooperative)for(unsigned i=0;i<8;++i)if((c.partner_source==1&&pressed(c.partner_keys[i]))||
             (c.partner_source>=2&&pad_binding(partner_pad.get(),c.partner_pads[i],c.partner_deadzone)))partner_buttons|=1<<bits[i];
         for(unsigned i=0;i<2;++i)if((c.source==1&&pressed(c.keys[i+8]))||

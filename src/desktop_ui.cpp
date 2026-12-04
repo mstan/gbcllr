@@ -6,6 +6,7 @@
 #include <SDL.h>
 #include <algorithm>
 #include <cstdlib>
+#include <charconv>
 #include <fstream>
 #include <iomanip>
 #include <sstream>
@@ -32,8 +33,93 @@ DesktopConfig::DesktopConfig() {
         SDL_SCANCODE_G,SDL_SCANCODE_H,SDL_SCANCODE_T,SDL_SCANCODE_Y,SDL_SCANCODE_U,SDL_SCANCODE_O};
     partner_pads=pads;
     shortcut_pads[0]=1000+(1<<SDL_CONTROLLER_BUTTON_START)+(1<<SDL_CONTROLLER_BUTTON_BACK);
+    legacy_preferences=gbcllr::title_definition().legacy_preferences;
+    if(legacy_preferences) {
+        presentation.palette=1; // The old host's default DMG palette.
+        keys[7]=SDL_SCANCODE_BACKSPACE;
+        alternate_keys={SDL_SCANCODE_W,SDL_SCANCODE_S,SDL_SCANCODE_A,SDL_SCANCODE_D,
+            SDL_SCANCODE_J,SDL_SCANCODE_K,0,SDL_SCANCODE_RSHIFT};
+        pads[4]=SDL_CONTROLLER_BUTTON_B+1;pads[5]=SDL_CONTROLLER_BUTTON_A+1;
+        alternate_pads={100+2*SDL_CONTROLLER_AXIS_LEFTY,101+2*SDL_CONTROLLER_AXIS_LEFTY,
+            100+2*SDL_CONTROLLER_AXIS_LEFTX,101+2*SDL_CONTROLLER_AXIS_LEFTX,
+            SDL_CONTROLLER_BUTTON_RIGHTSHOULDER+1,SDL_CONTROLLER_BUTTON_LEFTSHOULDER+1,0,0};
+        // Backspace remains Select; assigning it to rewind would consume input.
+        shortcut_keys={SDL_SCANCODE_F10,0,SDL_SCANCODE_F5,SDL_SCANCODE_F8,0,0,0};
+        shortcut_pads={1000+(1<<SDL_CONTROLLER_BUTTON_LEFTSTICK),0,
+            1000+(1<<SDL_CONTROLLER_BUTTON_X),1000+(1<<SDL_CONTROLLER_BUTTON_Y),
+            1000+(1<<SDL_CONTROLLER_BUTTON_RIGHTSTICK),0,0};
+    }
+}
+void DesktopConfig::import_legacy_preferences() {
+    std::error_code error;
+    if(!legacy_preferences||std::filesystem::exists(profile/"desktop.cfg",error)||error)return;
+    char* base=SDL_GetBasePath();if(!base)return;
+    const auto path=std::filesystem::path(base)/"runtime_prefs.ini";SDL_free(base);
+    std::ifstream file(path);std::string line;
+    const auto trim=[](std::string_view text) {
+        const auto first=text.find_first_not_of(" \t\r\n");
+        return first==text.npos?std::string_view{}:text.substr(first,text.find_last_not_of(" \t\r\n")-first+1);
+    };
+    const auto number=[](std::string_view text)->std::optional<int> {
+        if(text.empty())return {};
+        int value=0;auto [end,error]=std::from_chars(text.data(),text.data()+text.size(),value);
+        if(error!=std::errc{}||end!=text.data()+text.size())return {};return value;
+    };
+    bool enabled=audio,muted=false;
+    while(std::getline(file,line)) {
+        auto text=trim(line);if(text.empty()||text.front()=='#')continue;
+        const auto equal=text.find('=');if(equal==text.npos)continue;
+        const auto key=trim(text.substr(0,equal)),value=trim(text.substr(equal+1));
+        const auto n=number(value);
+        if(n) {
+            if(key=="audio.enabled")enabled=*n!=0;
+            else if(key=="audio.muted")muted=*n!=0;
+            else if(key=="audio.volume_percent")volume=std::clamp(*n,0,100);
+            else if(key=="window.scale")scale=std::clamp(*n,1,8);
+            else if(key=="video.fullscreen")fullscreen=std::clamp(*n,0,2);
+            else if(key=="video.linear_filter")linear=*n!=0;
+            else if(key=="video.palette"&&*n>=0&&*n<=4)presentation.palette=*n+1;
+            else if(key=="sgb.colors")sgb_colors=*n!=0;
+            else if(key=="sgb.cart_border")sgb_border=*n!=0;
+            else if(key=="savestate.slot")state_slot=std::clamp(*n,0,9)+1;
+        }
+        const bool keyboard=key.starts_with("keyboard."),controller=key.starts_with("controller.");
+        if(!keyboard&&!controller)continue;
+        const auto field=key.substr(keyboard?9:11);const auto dot=field.rfind('.');
+        if(dot==field.npos)continue;
+        const auto slot=number(field.substr(dot+1));if(!slot||*slot<0||*slot>1)continue;
+        const auto action=field.substr(0,dot);
+        constexpr std::string_view actions[]={"up","down","left","right","a","b","start","select"};
+        int button=-1,shortcut=-1;
+        for(unsigned i=0;i<8;++i)if(action==actions[i])button=int(i);
+        if(action=="toggle_menu")shortcut=*slot?4:0;
+        else if(action=="save_state")shortcut=*slot?5:2;
+        else if(action=="load_state")shortcut=*slot?6:3;
+        if(button<0&&shortcut<0)continue;
+        std::optional<int> binding;
+        if(value=="none")binding=0;
+        else if(keyboard&&value.starts_with("key:")) {
+            auto code=number(value.substr(4));if(code&&*code>=0&&*code<SDL_NUM_SCANCODES)binding=*code;
+        } else if(controller&&value.starts_with("button:")) {
+            auto code=number(value.substr(7));if(code&&*code>=0&&*code<SDL_CONTROLLER_BUTTON_MAX)
+                binding=shortcut>=0?1000+(1<<*code):*code+1;
+        } else if(controller&&value.starts_with("axis:")) {
+            const auto colon=value.find(':',5);
+            if(colon!=value.npos) {
+                auto axis=number(value.substr(5,colon-5));const auto sign=value.substr(colon+1);
+                if(axis&&*axis>=0&&*axis<SDL_CONTROLLER_AXIS_MAX&&(sign=="+"||sign=="-"))
+                    binding=100+2*(*axis)+(sign=="+"?1:0);
+            }
+        }
+        if(!binding)continue;
+        if(shortcut>=0)(keyboard?shortcut_keys:shortcut_pads)[shortcut]=*binding;
+        else if(*slot)(keyboard?alternate_keys:alternate_pads)[button]=*binding;
+        else (keyboard?keys:pads)[button]=*binding;
+    }
+    audio=enabled&&!muted;
 }
 void DesktopConfig::load() {
+    import_legacy_preferences();
     std::ifstream file(profile/"desktop.cfg");std::string line;
     while(std::getline(file,line)) {
         std::istringstream in(line);std::string key;int n;
@@ -49,6 +135,7 @@ void DesktopConfig::load() {
         else if(key=="partner_guid")in>>std::quoted(partner_guid);
         else if(key=="partner_keys"||key=="partner_pads") {auto& a=key=="partner_keys"?partner_keys:partner_pads;for(auto& v:a)if(in>>n)v=std::max(0,n);}
         else if(key=="keys"||key=="pads") {auto& a=key=="keys"?keys:pads;for(auto& v:a)if(in>>n)v=std::max(0,n);}
+        else if(key=="alternate_keys"||key=="alternate_pads") {auto& a=key=="alternate_keys"?alternate_keys:alternate_pads;for(auto& v:a)if(in>>n)v=std::max(0,n);}
         else if(key=="shortcut_keys"||key=="shortcut_pads") {auto& a=key=="shortcut_keys"?shortcut_keys:shortcut_pads;for(auto& v:a)if(in>>n)v=std::max(0,n);}
         else if(in>>n) {
             if(key=="scale")scale=std::clamp(n,1,8);
@@ -87,6 +174,7 @@ void DesktopConfig::load() {
     }
     for(auto& key:keys)if(key>=SDL_NUM_SCANCODES)key=0;
     for(auto& key:partner_keys)if(key>=SDL_NUM_SCANCODES)key=0;
+    for(auto& key:alternate_keys)if(key>=SDL_NUM_SCANCODES)key=0;
     for(auto& key:shortcut_keys)if(key>=SDL_NUM_SCANCODES)key=0;
 }
 void DesktopConfig::persist() const {
@@ -102,6 +190,7 @@ void DesktopConfig::persist() const {
        <<"\nlink_save "<<std::quoted(link_save)<<"\nlink_state "<<std::quoted(link_state)<<'\n';
     auto bindings=[&](const char* name,const auto& values){out<<name;for(auto v:values)out<<' '<<v;out<<'\n';};
     bindings("keys",keys);bindings("pads",pads);bindings("shortcut_keys",shortcut_keys);bindings("shortcut_pads",shortcut_pads);
+    bindings("alternate_keys",alternate_keys);bindings("alternate_pads",alternate_pads);
     bindings("partner_keys",partner_keys);bindings("partner_pads",partner_pads);
     out<<"partner_source "<<partner_source<<"\npartner_deadzone "<<partner_deadzone<<"\npartner_guid "<<std::quoted(partner_guid)<<'\n';
     if(package&&(package->feature.plugin=="gbcllr.xtreme2.coop"||package->feature.plugin=="gbcllr.xtreme2.adaptive-view"))
@@ -388,6 +477,10 @@ bool desktop_prepare(DesktopConfig& c,std::filesystem::path& rom,std::filesystem
         s.enable_audio=c.audio;s.audio_freq=48000;s.linear_filter=c.linear;s.player_src[0]=c.source;
         s.deadzone[0]=c.deadzone;s.skip_launcher=c.skip_launcher;s.assist_tools=c.shortcuts;
         std::copy(c.keys.begin(),c.keys.end(),s.player_key_bind[0]);std::copy(c.pads.begin(),c.pads.end(),s.player_pad_bind[0]);
+        if(c.legacy_preferences) {
+            std::copy(c.alternate_keys.begin(),c.alternate_keys.end(),s.player_key_bind[0]+10);
+            std::copy(c.alternate_pads.begin(),c.alternate_pads.end(),s.player_pad_bind[0]+10);
+        }
         s.player_src[1]=c.partner_source;s.deadzone[1]=c.partner_deadzone;
         std::copy(c.partner_keys.begin(),c.partner_keys.end(),s.player_key_bind[1]);std::copy(c.partner_pads.begin(),c.partner_pads.end(),s.player_pad_bind[1]);
         std::snprintf(s.player_gamepad_guid[1],sizeof s.player_gamepad_guid[1],"%s",c.partner_guid.c_str());
@@ -399,6 +492,10 @@ bool desktop_prepare(DesktopConfig& c,std::filesystem::path& rom,std::filesystem
         defaults.enable_audio=1;defaults.linear_filter=0;defaults.skip_launcher=0;defaults.player_src[0]=1;
         defaults.deadzone[0]=fresh.deadzone;defaults.assist_tools=1;defaults.player_gamepad_guid[0][0]=0;defaults.player_gamepad_instance[0]=0;
         std::copy(fresh.keys.begin(),fresh.keys.end(),defaults.player_key_bind[0]);std::copy(fresh.pads.begin(),fresh.pads.end(),defaults.player_pad_bind[0]);
+        if(c.legacy_preferences) {
+            std::copy(fresh.alternate_keys.begin(),fresh.alternate_keys.end(),defaults.player_key_bind[0]+10);
+            std::copy(fresh.alternate_pads.begin(),fresh.alternate_pads.end(),defaults.player_pad_bind[0]+10);
+        }
         defaults.player_src[1]=fresh.partner_source;defaults.deadzone[1]=fresh.partner_deadzone;
         std::copy(fresh.partner_keys.begin(),fresh.partner_keys.end(),defaults.player_key_bind[1]);std::copy(fresh.partner_pads.begin(),fresh.partner_pads.end(),defaults.player_pad_bind[1]);
         defaults.player_gamepad_guid[1][0]=0;defaults.player_gamepad_instance[1]=0;
@@ -417,8 +514,11 @@ bool desktop_prepare(DesktopConfig& c,std::filesystem::path& rom,std::filesystem
         gi.native_save_path=native_save_path;gi.native_save_path_ctx=&c;
         gi.config_path=config.c_str();gi.rom_cache_path=cache.c_str();gi.default_settings=&defaults;
         gi.settings_bindings=1;
-        const char* virtual_labels[]={"Virtual L","Virtual R"};gi.virtual_button_labels=virtual_labels;gi.virtual_button_count=2;
-        const char* labels[]={"Menu","Rewind","Save state","Load state"};gi.assist_binding_labels=labels;gi.assist_binding_count=4;
+        const char* virtual_labels[]={"Virtual L","Virtual R","Up (alternate)","Down (alternate)","Left (alternate)","Right (alternate)",
+            "A (alternate)","B (alternate)","Start (alternate)","Select (alternate)"};
+        gi.virtual_button_labels=virtual_labels;gi.virtual_button_count=c.legacy_preferences?10:2;
+        const char* labels[]={"Menu","Rewind","Save state","Load state","Menu (alternate)","Save state (alternate)","Load state (alternate)"};
+        gi.assist_binding_labels=labels;gi.assist_binding_count=c.legacy_preferences?7:4;
         std::vector<RecompLauncherCRomRevision> revisions;
         for(const auto& variant:gbcllr::title_definition().variants) {
             bool included=false;
@@ -444,7 +544,12 @@ bool desktop_prepare(DesktopConfig& c,std::filesystem::path& rom,std::filesystem
         std::copy_n(s.player_key_bind[1],10,c.partner_keys.begin());std::copy_n(s.player_pad_bind[1],10,c.partner_pads.begin());
         if(c.sgb_requested==launcher_sgb||std::string(s.bios_path)!=launcher_boot){if(c.sgb_requested)c.sgb_boot=s.bios_path;else c.boot=s.bios_path;}
         std::copy_n(s.player_key_bind[0],10,c.keys.begin());std::copy_n(s.player_pad_bind[0],10,c.pads.begin());
-        std::copy_n(s.assist_key_bind,4,c.shortcut_keys.begin());std::copy_n(s.assist_pad_bind,4,c.shortcut_pads.begin());
+        if(c.legacy_preferences) {
+            std::copy_n(s.player_key_bind[0]+10,8,c.alternate_keys.begin());
+            std::copy_n(s.player_pad_bind[0]+10,8,c.alternate_pads.begin());
+        }
+        std::copy_n(s.assist_key_bind,c.shortcut_keys.size(),c.shortcut_keys.begin());
+        std::copy_n(s.assist_pad_bind,c.shortcut_pads.size(),c.shortcut_pads.begin());
         if(result!=0){c.persist();return false;}
         c.rom=selected;
         std::string selected_identity;

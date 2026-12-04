@@ -17,6 +17,7 @@ def load_title(path):
     identity=data.get('id')
     if not isinstance(identity,str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]*',identity):
         raise ValueError('Title manifest requires a stable id using letters, digits, hyphens or underscores')
+    if not isinstance(data.get('legacy_preferences',False),bool):raise ValueError('legacy_preferences must be a boolean')
     games=data.get('games',{})
     if not games or data.get('default') not in games:raise ValueError('Title has no valid default variant')
     for key,game in games.items():
@@ -52,7 +53,7 @@ def emit(manifest,output):
     identity=data['id']
     title=data.get('name',data['games'][data['default']]['title'])
     text=['namespace {','constexpr gbcllr::TitleVariant title_variants[] = {',*variants,'};']
-    text+=['const gbcllr::TitleDefinition compiled_title{'+','.join(strings(item) for item in [identity,title,data['default']])+',title_variants};','}']
+    text+=['const gbcllr::TitleDefinition compiled_title{'+','.join(strings(item) for item in [identity,title,data['default']])+',title_variants,'+('true' if data.get('legacy_preferences',False) else 'false')+'};','}']
     write_changed(output/'title_config.inc','\n'.join(text)+'\n')
     lines=['# Generated title metadata. Do not commit.']
     for name,values in [('GBCLLR_TITLE_HOOKS',[str(title_file(path.parent,item)) for item in data.get('hooks',[])]),
