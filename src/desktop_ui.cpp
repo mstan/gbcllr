@@ -245,6 +245,9 @@ void desktop_import_legacy_save(DesktopConfig& c,gbcllr::Machine& machine,
     const auto ram_size=machine.cartridge_ram().size();
     if(!ram_size||machine.battery().empty())return;
     const auto target=c.profile/"native.sav";
+    // The old-save scan runs at most once per profile (each cartridge identity
+    // has its own), so a later Clear starts fresh instead of adopting again.
+    const auto adopted=c.profile/"legacy-save-adopted";
     std::error_code error;
     // The shared creation transaction stages, synchronizes and publishes a
     // complete file in the profile without replacing any existing target.
@@ -252,7 +255,11 @@ void desktop_import_legacy_save(DesktopConfig& c,gbcllr::Machine& machine,
         auto utf8=path.u8string();
         return recomp_atomic_file_create(reinterpret_cast<const char*>(utf8.c_str()),bytes.data(),bytes.size())!=0;
     };
-    if(!std::filesystem::exists(target,error)&&!error) {
+    const bool unscanned=!std::filesystem::exists(adopted,error)&&!error;
+    bool record=false;
+    error.clear();
+    if(unscanned&&std::filesystem::exists(target,error)&&!error)record=true;
+    else if(unscanned&&!error) {
         const auto cartridge_folder=std::filesystem::absolute(rom,error).parent_path();
         if(error)return;
         std::filesystem::path program_folder;
@@ -314,7 +321,14 @@ void desktop_import_legacy_save(DesktopConfig& c,gbcllr::Machine& machine,
             }
             if(found)break;
         }
+        // A save loaded but not yet written here is looked for again next Play.
+        error.clear();
+        record=!found||(std::filesystem::exists(target,error)&&!error);
     }
+    if(record)try {
+        std::error_code ignored;std::filesystem::create_directories(c.profile,ignored);
+        create(adopted,{});
+    }catch(const std::exception&){} // A missing marker only repeats the scan.
     // Extended selection precedes machine creation. Seed its separate progress
     // from the ordinary save, using the same nonthrowing atomic creation path.
     error.clear();
