@@ -6,6 +6,7 @@ namespace gbcllr {
 struct TitleVariant {
     std::string_view key,title,sha256,boxart,mod_package;
     bool color=false;
+    std::string_view legacy_save{}; // Old gb-recompiled save id; empty disables import.
 };
 struct TitleDefinition {
     std::string_view id,name,default_key;

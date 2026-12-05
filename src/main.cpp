@@ -101,6 +101,9 @@ int main(int argc,char** argv) {
         for(const auto& package:additional_mods)opts.mods.push_back(gbcllr::read_mod_package(package,gbcllr::sha256(image)).feature);
         gbcllr::Machine m(image,opts);
         gbcllr::ExecutionExitReport execution_report("solo",[&]{return std::array{m.execution_stats()};});
+#ifdef GBCLLR_SDL
+        if(window)desktop_import_legacy_save(desktop_config,m,rom,save,image);
+#endif
         if(!save.empty() && std::filesystem::exists(save)) {
             std::string error;if(!m.load_battery(gbcllr::read_file(save),error))throw std::runtime_error(error);
         }

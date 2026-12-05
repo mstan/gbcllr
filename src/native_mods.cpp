@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <climits>
 #include <cstring>
+#include <cstdlib>
 #include <stdexcept>
 #include <type_traits>
 namespace gbcllr {
@@ -40,6 +41,9 @@ static bool story_ui(const State& frame) {
 bool has_presented=false;
 bool atomic_sprites=false,smooth_gameplay=false;
 int requested=-1,gb_custom_width=256,render_left=0;
+// Host-only framing history. Never feeds activation/culling or serialized
+// machine state; window changes and restores start at the current target.
+struct Camera {int left=0,x=0,y=0,bank=0,width=0;bool valid=false;} camera;
 std::vector<uint8_t> opaque=std::vector<uint8_t>(MAX_WIDTH*144),priority=std::vector<uint8_t>(MAX_WIDTH*144);
 std::vector<uint32_t> frame_pixels;
 uint8_t peek(GBContext *ctx, unsigned a) {
@@ -95,6 +99,23 @@ int view_left(const State& s,int cx,int width) {
     if(left<s.bound_left)left=s.bound_left;
     if(left>s.bound_right-width)left=s.bound_right-width;
     return left;
+}
+int presentation_target(const State& frame,int width) {
+    // Native rails can advance before the scrolling camera catches up.
+    // Retain the entire original picture even during that transition.
+    return std::clamp(view_left(frame,frame.cx,width),frame.cx+160-width,frame.cx);
+}
+void advance_camera(const State& frame,int width) {
+    int target=presentation_target(frame,width),left=target;
+    int dx=frame.cx-camera.x,dy=frame.cy-camera.y;
+    if(camera.valid&&frame.valid&&width>160&&camera.width==width&&
+       camera.bank==frame.bank&&std::abs(dx)<=16&&std::abs(dy)<=16) {
+        // Follow native scrolling exactly; ease only additional re-centering.
+        left=camera.left+dx;
+        left+=std::clamp(target-left,-8,8);
+        left=std::clamp(left,frame.cx+160-width,frame.cx);
+    }
+    camera={left,frame.cx,frame.cy,frame.bank,width,bool(frame.valid)};
 }
 uint8_t read_override(GBContext *ctx,uint16_t address,uint8_t value,const Xtreme2Coop* cooperative=nullptr) {
     unsigned pc=ctx->pc;
@@ -389,7 +410,14 @@ int render(GBContext *ctx,uint32_t *out,int width,const uint32_t *native,const X
     }
     else if(room_plane){focused=completed;focused.cx=completed.bound_left;}
     const auto& s=(coop||room_plane)?focused:completed;
-    render_left=view_left(s,s.cx,width);
+    if(!coop&&!room_plane) {
+        // Advance on completed guest frames only. Repeated screenshots or
+        // presentations of one frame must not advance the easing again.
+        if(camera.width!=width||!camera.valid) {
+            camera={presentation_target(s,width),s.cx,s.cy,s.bank,width,bool(s.valid)};
+        }
+        render_left=camera.left;
+    }else render_left=coop?view_left(s,s.cx,width):presentation_target(s,width);
     bool full=coop||smooth_gameplay;
     // Camera locks describe the native viewport, not the loaded terrain.
     // In a locked room the adaptive margins still use its authored map.
@@ -664,7 +692,9 @@ void NativeMods::complete_frame(ModContext& c,bool cleared,bool freeze_gen1){
    std::copy_n(c.ppu->bg_rgb,32,impl_->presented.bg_rgb);
    std::copy_n(c.ppu->obj_rgb,32,impl_->presented.obj_rgb);
   }else impl_->presented=cleared?Impl::State{}:impl_->s;
-  impl_->has_presented=true;if(coop_)coop_->complete_frame(c);
+  impl_->has_presented=true;
+  if(coop_)coop_->complete_frame(c);
+  else impl_->advance_camera(impl_->presented,impl_->gb_custom_width);
  }
 }
 bool NativeMods::observes_scanlines()const{return observe_scanlines_;}
@@ -858,5 +888,6 @@ void NativeMods::restore(std::span<const uint8_t> bytes,bool sealed_children) {
  if(controls_){uint32_t size=0;if(extra.size()<4)throw std::runtime_error("Missing virtual controls state");std::memcpy(&size,extra.data(),4);extra=extra.subspan(4);if(size>extra.size())throw std::runtime_error("Truncated virtual controls state");controls_->restore(extra.first(size));extra=extra.subspan(size);}
  if(coop_)coop_->restore(extra,sealed_children);else if(!extra.empty())throw std::runtime_error("Unexpected native feature state");
  impl_->s=states[0];impl_->presented=states[1];impl_->has_presented=header[3];impl_->gb_custom_width=int(header[2]);
+ impl_->camera={};
 }
 }

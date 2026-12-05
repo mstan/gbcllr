@@ -417,6 +417,7 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
     bool fullscreen_enter=false;
     std::string diagnostic_status=diagnostics.status();
     if(!diagnostics.recording()&&c.diagnostics)notice(diagnostic_status);
+    if(!c.startup_notice.empty())notice(std::exchange(c.startup_notice,{}));
     while(running) {
         auto status=diagnostics.status();if(status!=diagnostic_status){diagnostic_status=status;notice(status);}
         auto previous_tick=tick;
@@ -474,7 +475,7 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
         }
         const auto* keys=SDL_GetKeyboardState(nullptr);
         if(qa&&qa->keyboard)keys=qa->keyboard(qa->context,keys);
-        auto pressed=[&](int key){return key>0&&keys[key]&&!(fullscreen_enter&&(key==SDL_SCANCODE_RETURN||key==SDL_SCANCODE_KP_ENTER));};
+        auto pressed=[&](int key){return key>0&&key<SDL_NUM_SCANCODES&&(keys[key]||review.key_down(key))&&!(fullscreen_enter&&(key==SDL_SCANCODE_RETURN||key==SDL_SCANCODE_KP_ENTER));};
         std::array<bool,7> shortcuts{};
         for(unsigned i=0;i<(c.legacy_preferences?shortcuts.size():4u);++i)shortcuts[i]=pad_binding(pad.get(),c.shortcut_pads[i],c.deadzone,!c.legacy_preferences);
         if((shortcuts[0]&&!pad_shortcuts[0])||(shortcuts[4]&&!pad_shortcuts[4]))toggle=true;
@@ -508,8 +509,8 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
         if(review.active()&&!review.hold&&c.source==0)buttons=review.held_buttons;
         // Connected sessions keep their shared pacing. Turbo changes only a
         // local player's host clock; it never skips logical frames or inputs.
-        const bool turbo=c.shortcuts&&solo&&!paused&&!review.hold&&!suppress_inputs&&
-            (qa||(SDL_GetWindowFlags(window.get())&SDL_WINDOW_INPUT_FOCUS))&&
+        const bool turbo=solo&&!paused&&!review.hold&&!suppress_inputs&&
+            (qa||review.active()||(SDL_GetWindowFlags(window.get())&SDL_WINDOW_INPUT_FOCUS))&&
             (pressed(c.turbo_key)||pad_binding(pad.get(),c.turbo_pad,c.deadzone)||
              (c.legacy_preferences&&(pressed(c.turbo_alternate_key)||pad_binding(pad.get(),c.turbo_alternate_pad,c.deadzone))));
         if(turbo!=turbo_active) {

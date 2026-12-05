@@ -43,6 +43,8 @@ public:
     uint64_t lcd_gpu_draws=0,lcd_upload_bytes=0;
     bool hold=false,wants_play=false;
     uint8_t held_buttons=0;
+    std::array<uint8_t,SDL_NUM_SCANCODES> held_keys{};
+    bool key_down(int code)const{return code>0&&code<int(held_keys.size())&&held_keys[code];}
     bool active()const{return !root.empty();}
     explicit DesktopReview(bool single) {
         const char* value=std::getenv("GBCLLR_REVIEW_DIR");
@@ -71,6 +73,12 @@ public:
         serial=id;bool changed=false;
         try {
             if(op=="state"){}
+            else if(op=="key") {
+                unsigned code=0,down=0;
+                if(!(input>>code>>down)||!code||code>=held_keys.size()||down>1)
+                    throw std::runtime_error("Invalid review key");
+                held_keys[code]=uint8_t(down);
+            }
             else if(op=="pause"){hold=true;changed=true;}
             else if(op=="play"){
                 unsigned buttons=0;
@@ -118,6 +126,7 @@ public:
     uint64_t lcd_gpu_draws=0,lcd_upload_bytes=0;
     bool hold=false,wants_play=false;
     uint8_t held_buttons=0;
+    bool key_down(int)const{return false;}
     explicit DesktopReview(bool) {}
     bool active()const{return false;}
     template<class Capture,class Reset,class Resize> bool poll(gbcllr::Machine&,uint32_t&,

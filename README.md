@@ -94,8 +94,31 @@ preserves both fast-forward bindings, including an editable alternate row.
 Profiles first saved before turbo existed import only those bindings from the
 old preference file; their current settings are retained. Existing gameplay
 and shortcut bindings take precedence over automatically added turbo bindings.
-Turbo follows the same saved shortcuts on/off choice as rewind and save/load;
-Restore Defaults restores the standard shortcut settings.
+Clear the binding in Settings to turn turbo off. A bound turbo input works
+independently of the saved shortcuts choice. Restore Defaults restores the
+standard shortcut settings.
+
+Titles declare their old save id in `legacy_save` (empty means none), such as
+`Pokemon_Red_Blue` or `Megaman_Xtreme_2`. On first desktop Play with no current
+save, the app automatically looks for `Pokemon_Red_Blue.sav` or
+`Megaman_Xtreme_2.sav`, then the original cartridge header title plus `.sav`,
+beside the selected cartridge, beside this program, in this program's immediate
+sibling folders, then in the cartridge folder's immediate sibling folders.
+Within a tier the old save id takes priority; the newest correctly sized,
+readable candidate for that name wins. The original is kept and current saves
+are never replaced. Publication uses the shared persistence core's atomic
+creation transaction, so failed copies leave no partial current save.
+The search runs once per profile, recorded by an empty `legacy-save-adopted`
+file there: an old save is copied in at most once, clearing the save afterwards
+starts fresh, and the launcher's save Import can bring a file in again.
+Red and Blue each adopt the one old `Pokemon_Red_Blue.sav` on their own first
+Play. Old save states are not imported. Each title's README states whether
+old controls are imported or start fresh.
+
+Optional `copied_code` cartridge data names original ROM `source`/`end` offsets
+and a writable `destination`. The shared generator specializes those copied
+instruction entries with opcode guards and live operand/bus reads, just like
+the engine's existing copied-code coverage. No generated code is committed.
 
 ## License
 

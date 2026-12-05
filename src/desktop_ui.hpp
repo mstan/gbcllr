@@ -48,6 +48,7 @@ struct DesktopConfig {
     std::filesystem::path profile_override;
     bool require_compiled=true,launcher_used=false;
     std::string package_identity,native_save_cache;
+    std::string startup_notice;
     std::optional<DesktopSaveLookup> native_save_lookup;
     std::optional<std::filesystem::path> save_override; // Original caller intent, retained on launcher/retry loops.
     std::filesystem::path package_override;
@@ -95,6 +96,9 @@ std::string desktop_title(const std::string& rom_sha);
 // Validate and stage the selected cartridge's own packages before Play. Errors
 // are returned through the launcher's Mods provider without closing its window.
 void desktop_stage_cartridge(DesktopConfig&,const std::filesystem::path&);
+// Called on the owning machine, after Play selected the final cartridge/profile.
+void desktop_import_legacy_save(DesktopConfig&,gbcllr::Machine&,
+    const std::filesystem::path& rom,const std::filesystem::path& save,std::span<const uint8_t> image);
 
 // Optional owned-cartridge QA in the actual solo desktop loop. Normal callers
 // have no observer; QA can supply input without activating its window.

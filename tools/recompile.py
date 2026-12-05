@@ -78,7 +78,7 @@ def discover(rom, seeds):
             pos = following
     return seen
 
-def generate(rom, seeds, output, blocks=False, prefix='llr', complete=False):
+def generate(rom, seeds, output, blocks=False, prefix='llr', complete=False, copied_code=()):
     source = (ROOT/'third_party/sameboy/Core/sm83_cpu.c').read_text()
     table = source.split('static opcode_t *opcodes[256] = {',1)[1].split('};',1)[0]
     table = re.sub(r'/\*.*?\*/', '', table, flags=re.S)
@@ -103,21 +103,29 @@ def generate(rom, seeds, output, blocks=False, prefix='llr', complete=False):
             # Its target is writable state and remains a pair of live reads.
             slots=' || '.join(f'(uint16_t)(gb->pc - 1) == 0x{slot:04x}' for slot in jump_slots)
             out += [f'if (offset == UINT32_MAX && opcode == 0xc3 && ({slots})) {{ {prefix}_op_c3(gb); return 1; }}']
-        # Crystal copies this original ROM routine into HRAM at startup.
+        # Games copy original ROM routines into writable memory at startup.
         # Bind the copied native entries to their exact original source bytes.
         # Operands remain live timed reads, and writes to either space are valid.
         copied_sources={
             'fdcc3c8c43813cf8731fc037d2a6d191bac75439c34b24ba1c27526e6acdc8a2':(0x403f,0x4049,0xff80),
             '5ca7ba01642a3b27b0cc0b5349b52792795b62d3ed977e98a09390659af96b7b':(0x4bfb,0x4c05,0xff80),
         }
+        regions=[(region['source'],region['end'],region['destination']) for region in copied_code]
         copied=copied_sources.get(hashlib.sha256(rom).hexdigest())
-        if copied:
+        if copied:regions.append(copied)
+        if regions:
             out += ['if (offset == UINT32_MAX) {', 'switch ((uint16_t)(gb->pc - 1)) {']
-            start,end,destination=copied
-            pos=start
-            while pos<end:
-                out += [f'case 0x{destination+pos-start:04x}: if (opcode != 0x{rom[pos]:02x}) return 0; {prefix}_op_{rom[pos]:02x}(gb); return 1;']
-                pos+=LENGTHS[rom[pos]]
+            addresses=set()
+            for start,end,destination in regions:
+                if not 0<=start<end<=len(rom):raise ValueError('Copied-code source is outside the original cartridge')
+                pos=start
+                while pos<end:
+                    address=destination+pos-start
+                    if rom[pos] in ILLEGAL or pos+LENGTHS[rom[pos]]>end or address in addresses:
+                        raise ValueError('Copied-code ranges must contain whole instructions without overlapping entries')
+                    addresses.add(address)
+                    out += [f'case 0x{address:04x}: if (opcode != 0x{rom[pos]:02x}) return 0; {prefix}_op_{rom[pos]:02x}(gb); return 1;']
+                    pos+=LENGTHS[rom[pos]]
             out += ['default: return 0;', '}', '}']
         dma_sources=copied_dma_sources(rom)
         if dma_sources:
@@ -160,6 +168,7 @@ def generate(rom, seeds, output, blocks=False, prefix='llr', complete=False):
                 'tier':'complete-original-entry-specialization' if complete else 'resumable-native-blocks' if blocks else 'instruction-specialization',
                 'banks':len(banks), 'blocks':block_count}
     if complete:
+        metadata['copied_code']=list(copied_code)
         metadata['copied_oam_dma_sources']=copied_dma_sources(rom)
         metadata['writable_jump_slots']=writable_jump_slots(rom)
     (output/'program.json').write_text(json.dumps(metadata, indent=2)+'\n')
@@ -180,16 +189,17 @@ def symbol_seeds(path):
                 seeds.add(bank*0x4000+(address&0x3fff))
     return seeds
 
-def generate_catalog(cartridges, output, blocks=False, complete=False):
+def generate_catalog(cartridges, output, blocks=False, complete=False, copied_code=None):
     """Bind each machine once by exact hash; dispatch keeps its own ROM guard."""
     identities=[hashlib.sha256(rom).hexdigest() for rom,seeds in cartridges]
     if len(set(identities))!=len(identities):
         raise ValueError('duplicate cartridge identity in generated catalogue')
+    copied_code=copied_code or {}
     if len(cartridges)==1:
-        return generate(*cartridges[0],output,blocks,complete=complete)
+        return generate(*cartridges[0],output,blocks,complete=complete,copied_code=copied_code.get(identities[0],()))
     metadata=[];out=[]
     for i,(rom,seeds) in enumerate(cartridges):
-        metadata.append(generate(rom,seeds,output/f'cart_{i}',blocks,f'llr_cart_{i}',complete))
+        metadata.append(generate(rom,seeds,output/f'cart_{i}',blocks,f'llr_cart_{i}',complete,copied_code.get(identities[i],())))
         out.append(f'#include "cart_{i}/llr_program.inc"')
     out+=['static unsigned llr_native_dispatch(GB_gameboy_t *gb, uint32_t offset, uint8_t opcode) {',
           'switch (gb->llr_program_index) {']
@@ -207,6 +217,7 @@ def main():
     p.add_argument('--additional-rom', type=pathlib.Path, action='append', default=[],
                    help='Additional exact cartridge; default control-flow discovery')
     p.add_argument('--output', type=pathlib.Path, required=True)
+    p.add_argument('--title-manifest', type=pathlib.Path, help='Exact-cartridge copied-code data from the title')
     p.add_argument('--symbols', type=pathlib.Path)
     p.add_argument('--cartridge-symbols', action='append', default=[], metavar='SHA256=PATH',
                    help='RGBDS discovery symbols bound to an exact catalogue ROM hash')
@@ -242,7 +253,12 @@ def main():
         assigned.add(digest)
         by_hash[digest].update(symbol_seeds(pathlib.Path(path)))
     try:
-        print(json.dumps(generate_catalog(cartridges,args.output,args.blocks,args.complete_rom_entries)))
+        copied_code={}
+        if args.title_manifest:
+            from title_manifest import load_title
+            _,title=load_title(args.title_manifest)
+            copied_code={game['sha256']:game.get('copied_code',[]) for game in title['games'].values()}
+        print(json.dumps(generate_catalog(cartridges,args.output,args.blocks,args.complete_rom_entries,copied_code)))
     except ValueError as error:
         p.error(str(error))
 
