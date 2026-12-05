@@ -98,13 +98,24 @@ Clear the binding in Settings to turn turbo off. A bound turbo input works
 independently of the saved shortcuts choice. Restore Defaults restores the
 standard shortcut settings.
 
-Titles with `legacy_save` in their cartridge data copy a correctly sized old
-in-game save on first desktop Play when no current save exists. The app checks
-beside the selected cartridge and its own program for the old ROM filename
-plus `.sav`, or the same filename with its extension replaced by `.sav`.
-The original is kept, existing saves are never replaced, and a short notice
-confirms a successful copy. Old save states are not imported. Each title's
-README states whether old controls are imported or start fresh.
+Titles declare their old save id in `legacy_save` (empty means none), such as
+`Pokemon_Red_Blue` or `Megaman_Xtreme_2`. On first desktop Play with no current
+save, the app automatically looks for `Pokemon_Red_Blue.sav` or
+`Megaman_Xtreme_2.sav`, then the original cartridge header title plus `.sav`,
+beside the selected cartridge, beside this program, in this program's immediate
+sibling folders, then in the cartridge folder's immediate sibling folders.
+Within a tier the old save id takes priority; the newest correctly sized,
+readable candidate for that name wins. The original is kept and current saves
+are never replaced. Publication uses the shared persistence core's atomic
+creation transaction, so failed copies leave no partial current save.
+Red and Blue each adopt the one old `Pokemon_Red_Blue.sav` on their own first
+Play. Old save states are not imported. Each title's README states whether
+old controls are imported or start fresh.
+
+Optional `copied_code` cartridge data names original ROM `source`/`end` offsets
+and a writable `destination`. The shared generator specializes those copied
+instruction entries with opcode guards and live operand/bus reads, just like
+the engine's existing copied-code coverage. No generated code is committed.
 
 ## License
 

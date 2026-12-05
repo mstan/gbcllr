@@ -25,7 +25,17 @@ def load_title(path):
         if game.get('model') not in ('dmg','cgb'):raise ValueError('Invalid hardware model')
         if not re.fullmatch(r'[0-9a-f]{64}',game.get('sha256','')):raise ValueError('Invalid cartridge identity')
         if not game.get('title'):raise ValueError('Missing game title')
-        if not isinstance(game.get('legacy_save',False),bool):raise ValueError('legacy_save must be a boolean')
+        legacy=game.get('legacy_save','')
+        if not isinstance(legacy,str) or (legacy and not re.fullmatch(r'[A-Za-z0-9_.-]+',legacy)):
+            raise ValueError('legacy_save must be the old save id')
+        regions=game.get('copied_code',[])
+        if not isinstance(regions,list):raise ValueError('copied_code must be a list')
+        for region in regions:
+            if not isinstance(region,dict) or set(region)!={'source','end','destination'} or any(type(region[k]) is not int for k in region):
+                raise ValueError('copied_code requires integer source, end and destination')
+            start,end,destination=(region[k] for k in ('source','end','destination'))
+            if not 0<=start<end or not (0xc000<=destination<0xe000 or 0xff80<=destination<0xffff) or destination+end-start>(0xe000 if destination<0xe000 else 0xffff):
+                raise ValueError('copied_code must map an original ROM range into writable code memory')
         title_file(path.parent,game['boxart'])
         if game.get('mod'):title_file(path.parent,game['mod'])
     for source in data.get('hooks',[]):title_file(path.parent,source)
@@ -48,7 +58,7 @@ def emit(manifest,output):
     for key,game in data['games'].items():
         art='assets/boxart/'+key+Path(game['boxart']).suffix
         package='assets/mods/'+key+'.gbmod' if game.get('mod') else ''
-        variants.append('    {'+','.join(strings(item) for item in [key,game['title'],game['sha256'],art,package])+','+('true' if game['model']=='cgb' else 'false')+','+('true' if game.get('legacy_save',False) else 'false')+'},')
+        variants.append('    {'+','.join(strings(item) for item in [key,game['title'],game['sha256'],art,package])+','+('true' if game['model']=='cgb' else 'false')+','+strings(game.get('legacy_save',''))+'},')
         covers.append((str(title_file(path.parent,game['boxart'])),art))
         if game.get('mod'):mods.append((str(title_file(path.parent,game['mod'])),package))
     identity=data['id']

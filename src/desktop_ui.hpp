@@ -98,7 +98,7 @@ std::string desktop_title(const std::string& rom_sha);
 void desktop_stage_cartridge(DesktopConfig&,const std::filesystem::path&);
 // Called on the owning machine, after Play selected the final cartridge/profile.
 void desktop_import_legacy_save(DesktopConfig&,gbcllr::Machine&,
-    const std::filesystem::path& rom,const std::filesystem::path& save);
+    const std::filesystem::path& rom,const std::filesystem::path& save,std::span<const uint8_t> image);
 
 // Optional owned-cartridge QA in the actual solo desktop loop. Normal callers
 // have no observer; QA can supply input without activating its window.

@@ -3,6 +3,7 @@
 #include "native_mods.hpp"
 #include "megaman_titles.hpp"
 #include <gbcllr/title.hpp>
+#include <recomp_persistence/atomic_file.h>
 #include <SDL.h>
 #include <algorithm>
 #include <cstdlib>
@@ -58,7 +59,7 @@ void DesktopConfig::import_legacy_preferences(bool turbo_only) {
     // SDL_GetBasePath returns NULL on Android; no adjacent desktop preferences
     // are imported there. This is not an Android preference-directory lookup.
     char* base=SDL_GetBasePath();if(!base)return;
-    const auto path=std::filesystem::path(base)/"runtime_prefs.ini";SDL_free(base);
+    const auto path=std::filesystem::u8path(base)/"runtime_prefs.ini";SDL_free(base);
     std::ifstream file(path);std::string line;
     const auto trim=[](std::string_view text) {
         const auto first=text.find_first_not_of(" \t\r\n");
@@ -238,52 +239,89 @@ std::string desktop_title(const std::string& sha) {
     return std::string(gbcllr::title_definition().name);
 }
 void desktop_import_legacy_save(DesktopConfig& c,gbcllr::Machine& machine,
-    const std::filesystem::path& rom,const std::filesystem::path& save) {
+    const std::filesystem::path& rom,const std::filesystem::path& save,std::span<const uint8_t> image) {
     const auto* title=gbcllr::title_variant(machine.rom_identity());
-    if(!title||!title->legacy_save||(c.save_override&&!c.save_override->empty()))return;
+    if(!title||title->legacy_save.empty()||(c.save_override&&!c.save_override->empty()))return;
     const auto ram_size=machine.cartridge_ram().size();
     if(!ram_size||machine.battery().empty())return;
     const auto target=c.profile/"native.sav";
     std::error_code error;
+    // The shared creation transaction stages, synchronizes and publishes a
+    // complete file in the profile without replacing any existing target.
+    const auto create=[](const std::filesystem::path& path,std::span<const uint8_t> bytes) {
+        auto utf8=path.u8string();
+        return recomp_atomic_file_create(reinterpret_cast<const char*>(utf8.c_str()),bytes.data(),bytes.size())!=0;
+    };
     if(!std::filesystem::exists(target,error)&&!error) {
-        std::vector<std::filesystem::path> folders{std::filesystem::absolute(rom).parent_path()};
+        const auto cartridge_folder=std::filesystem::absolute(rom,error).parent_path();
+        if(error)return;
+        std::filesystem::path program_folder;
         if(char* base=SDL_GetBasePath()) {
-            auto folder=std::filesystem::path(base);SDL_free(base);
-            if(folder!=folders.front())folders.push_back(std::move(folder));
+            program_folder=std::filesystem::u8path(base).lexically_normal();SDL_free(base);
+            // SDL includes a trailing separator; strip it before taking parent.
+            if(program_folder.filename().empty())program_folder=program_folder.parent_path();
         }
-        // The old host appended .sav to the ROM filename, including its
-        // extension. Also accept the conventional extension-replaced spelling.
-        auto old_name=rom.filename();old_name+=".sav";
-        auto conventional=rom.filename();conventional.replace_extension(".sav");
+        const auto siblings=[](const std::filesystem::path& folder) {
+            std::vector<std::filesystem::path> result;
+            if(folder.empty())return result;
+            std::error_code ec;
+            std::filesystem::directory_iterator i(folder.parent_path(),std::filesystem::directory_options::skip_permission_denied,ec),end;
+            while(!ec&&i!=end) {
+                std::error_code type_error;
+                if(i->is_directory(type_error)&&!type_error&&i->path()!=folder)result.push_back(i->path());
+                i.increment(ec);
+            }
+            return result;
+        };
+        const std::vector<std::vector<std::filesystem::path>> tiers{
+            {cartridge_folder},program_folder.empty()?std::vector<std::filesystem::path>{}:std::vector{program_folder},
+            siblings(program_folder),siblings(cartridge_folder)};
+        // gb_context_get_rom_title's printable prefix of the original 16-byte
+        // header, with the same UNKNOWN_GAME fallback.
+        std::string header;
+        if(image.size()>0x143)for(unsigned i=0;i<16;++i) {
+            unsigned ch=image[0x134+i];if(ch<32||ch>126)break;header+=char(ch);
+        }
+        if(header.empty())header="UNKNOWN_GAME";
+        const std::array names{std::filesystem::path(std::string(title->legacy_save)+".sav"),std::filesystem::path(header+".sav")};
         bool found=false;
-        for(const auto& folder:folders) {
-            for(const auto& name:{old_name,conventional}) {
-                auto source=folder/name;error.clear();
-                if(!std::filesystem::is_regular_file(source,error)||error||
-                   std::filesystem::file_size(source,error)!=ram_size||error)continue;
-                try {
-                    auto bytes=gbcllr::read_file(source);std::string why;
+        for(const auto& folders:tiers) {
+            // Preserve old save-id/header-title priority. For the same name
+            // within one tier, use the newest valid readable candidate.
+            for(const auto& name:names) {
+                std::vector<std::pair<std::filesystem::file_time_type,std::filesystem::path>> candidates;
+                for(const auto& folder:folders) {
+                    auto source=folder/name;error.clear();
+                    if(!std::filesystem::is_regular_file(source,error)||error||
+                       std::filesystem::file_size(source,error)!=ram_size||error)continue;
+                    auto time=std::filesystem::last_write_time(source,error);
+                    if(!error)candidates.emplace_back(time,std::move(source));
+                }
+                std::sort(candidates.rbegin(),candidates.rend());
+                for(const auto& candidate:candidates)try {
+                    auto bytes=gbcllr::read_file(candidate.second);std::string why;
                     if(bytes.size()!=ram_size||!machine.load_battery(bytes,why))continue;
-                    // skip_existing preserves a save created by another app
-                    // after our first check. Never replace or remove either save.
-                    bool copied=std::filesystem::copy_file(source,target,
-                        std::filesystem::copy_options::skip_existing,error);
-                    if(error)throw std::runtime_error(error.message());
-                    if(copied)c.startup_notice="Copied your previous in-game save. The original is unchanged.";
+                    std::filesystem::create_directories(c.profile,error);
+                    if(!error&&create(target,bytes))
+                        c.startup_notice="Copied your previous in-game save. The original is unchanged.";
+                    else if(!std::filesystem::exists(target,error))
+                        c.startup_notice="Loaded your previous in-game save. It could not yet be saved here; the original is unchanged.";
                     found=true;break;
                 }catch(const std::exception&) {
-                    c.startup_notice="Could not copy your previous save. The original is unchanged.";
-                    found=true;break;
+                    // Unreadable source: continue without modifying it.
                 }
+                if(found)break;
             }
             if(found)break;
         }
     }
-    // Extended selection is resolved before the owning machine exists. If
-    // this import just supplied the ordinary progress, seed its separate save.
-    if(save==c.profile/"extended-native.sav"&&!std::filesystem::exists(save)&&
-       std::filesystem::exists(target))
-        std::filesystem::copy_file(target,save,std::filesystem::copy_options::skip_existing);
+    // Extended selection precedes machine creation. Seed its separate progress
+    // from the ordinary save, using the same nonthrowing atomic creation path.
+    error.clear();
+    if(save==c.profile/"extended-native.sav"&&!std::filesystem::exists(save,error)&&!error&&
+       std::filesystem::exists(target,error)&&!error)try {
+        create(save,gbcllr::read_file(target));
+    }catch(const std::exception&){} // Ordinary progress remains intact.
 }
 namespace {
 std::filesystem::path profile_path(const std::filesystem::path& supplied,std::string_view identity) {
@@ -298,11 +336,11 @@ std::filesystem::path profile_path(const std::filesystem::path& supplied,std::st
 #endif
     char* base=SDL_GetPrefPath("RetroPortingToolKit","gbcllr");
     if(!base)throw std::runtime_error(SDL_GetError());
-    auto result=std::filesystem::path(base)/identity;SDL_free(base);return result;
+    auto result=std::filesystem::u8path(base)/identity;SDL_free(base);return result;
 }
 void bind_package(DesktopConfig& c,const std::string& identity) {
     c.package_profile=profile_path(c.profile_override,identity);
-    char* executable_base=SDL_GetBasePath();std::filesystem::path assets=executable_base?executable_base:".";SDL_free(executable_base);
+    char* executable_base=SDL_GetBasePath();std::filesystem::path assets=std::filesystem::u8path(executable_base?executable_base:".");SDL_free(executable_base);
     const bool gen2_gold=identity=="fb0016d27b1e5374e1ec9fcad60e6628d8646103b5313ca683417f52b97e7e4e";
     const bool gen2_silver=identity=="72b190859a59623cbef6c49d601f8de52c1d2331b4f08a8d2acc17274fc19a8c";
     const bool gen2_crystal=identity=="fdcc3c8c43813cf8731fc037d2a6d191bac75439c34b24ba1c27526e6acdc8a2";
