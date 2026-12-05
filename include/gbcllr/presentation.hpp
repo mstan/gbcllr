@@ -9,7 +9,8 @@ namespace gbcllr {
 // Host-only presentation. Never part of Machine state, cartridge or net identity.
 struct PresentationSettings {
     bool enabled=true;
-    int palette=0,correction=0,effect=0;
+    int palette=0,correction=0,effect=0,border=0;
+    bool fps=false;
 };
 struct PresentationPalette {const char* name;std::array<uint32_t,4> colors;};
 std::span<const PresentationPalette> presentation_palettes();

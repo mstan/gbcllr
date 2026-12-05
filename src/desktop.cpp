@@ -30,6 +30,22 @@
 #endif
 
 namespace {
+// A small SDL-only font keeps the optional counter available without recomp-ui.
+void draw_fps(SDL_Renderer* renderer,unsigned value,int width) {
+    constexpr uint16_t digits[]={0x7b6f,0x2492,0x73e7,0x73cf,0x5bc9,0x79cf,0x79ef,0x7249,0x7bef,0x7bcf};
+    char text[24]{};std::snprintf(text,sizeof text,"%u FPS",value);
+    int pixel=std::clamp(width/400,1,3),x=8;
+    SDL_Rect background{x-3,5,int(std::strlen(text))*4*pixel+5,5*pixel+6};
+    SDL_SetRenderDrawColor(renderer,0,0,0,255);SDL_RenderFillRect(renderer,&background);
+    SDL_SetRenderDrawColor(renderer,255,255,255,255);
+    for(char ch:std::string_view(text)) {
+        uint16_t glyph=ch>='0'&&ch<='9'?digits[ch-'0']:ch=='F'?0x79e4:ch=='P'?0x7be4:ch=='S'?0x79cf:0;
+        for(int y=0;y<5;++y)for(int col=0;col<3;++col)if(glyph&(1u<<(14-y*3-col))) {
+            SDL_Rect dot{x+col*pixel,8+y*pixel,pixel,pixel};SDL_RenderFillRect(renderer,&dot);
+        }
+        x+=4*pixel;
+    }
+}
 bool pad_binding(SDL_GameController* pad,int code,int deadzone,bool shortcut=false) {
     if(!pad||!SDL_GameControllerGetAttached(pad)||code<=0)return false;
     if(code>=1000) {
@@ -411,6 +427,7 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
     };
     gbcllr::PresentationTransform presentation_transform;
     gbcllr::RoomFraming room_framing;
+    uint64_t fps_time=SDL_GetTicks64();uint32_t fps_tick=tick;unsigned shown_fps=0;
     auto border_texture=std::unique_ptr<SDL_Texture,decltype(&SDL_DestroyTexture)>(nullptr,SDL_DestroyTexture);
     uint32_t shown_border_revision=UINT32_MAX;const uint32_t* shown_border_pixels=nullptr;
     double next=double(SDL_GetPerformanceCounter())/SDL_GetPerformanceFrequency();
@@ -486,7 +503,8 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
         }
         pad_shortcuts=shortcuts;
         int width=0,height=0;SDL_GetRendererOutputSize(renderer.get(),&width,&height);
-        if(solo){solo->mod_viewport(unsigned(std::max(0,width)),unsigned(std::max(0,height)));solo->mod_oracle_visibility(c.hide_closed_rooms);}
+        int frame_padding=c.presentation.enabled&&c.presentation.border?std::clamp(std::min(width,height)/36,0,16):0;
+        if(solo){solo->mod_viewport(unsigned(std::max(0,width-2*frame_padding)),unsigned(std::max(0,height-2*frame_padding)));solo->mod_oracle_visibility(c.hide_closed_rooms);}
 #ifdef GBCLLR_NETPLAY
         if(net)net->presentation_viewport(c.adaptive?(c.view_width<0?unsigned(std::max(0,width)):unsigned(c.view_width)):160u,
             c.adaptive&&c.view_width<0?unsigned(std::max(0,height)):144u);
@@ -548,7 +566,7 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
         if(classic){view.width=160;view.height=144;view.expanded=false;view.pixels=solo->pixels();}
         if(c.sgb_colors)view=presentation_transform.cartridge_sgb_colors(view,sgb);
         unsigned canvas_width=classic?256:view.width,canvas_height=classic?224:view.height;
-        double scale=std::min(width/double(canvas_width),height/double(canvas_height));
+        double scale=std::min(std::max(1,width-2*frame_padding)/double(canvas_width),std::max(1,height-2*frame_padding)/double(canvas_height));
         SDL_Rect canvas{int((width-canvas_width*scale)/2),int((height-canvas_height*scale)/2),std::max(1,int(canvas_width*scale)),std::max(1,int(canvas_height*scale))};
         SDL_Rect dest=canvas;
         if(classic){dest.x+=int(48*scale);dest.y+=int(40*scale);dest.w=std::max(1,int(160*scale));dest.h=std::max(1,int(144*scale));}
@@ -566,6 +584,11 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
         }
         if(!native_lcd)SDL_UpdateTexture(texture.get(),nullptr,presented.pixels.data(),int(presented.width)*4);
         SDL_SetRenderDrawColor(renderer.get(),0,0,0,255);SDL_RenderClear(renderer.get());
+        if(frame_padding) {
+            SDL_Rect frame{canvas.x-frame_padding,canvas.y-frame_padding,canvas.w+2*frame_padding,canvas.h+2*frame_padding};
+            auto shade=c.presentation.border==2?210:40;
+            SDL_SetRenderDrawColor(renderer.get(),shade,shade,shade,255);SDL_RenderFillRect(renderer.get(),&frame);
+        }
         if(classic){
             if(!border_texture){border_texture.reset(SDL_CreateTexture(renderer.get(),SDL_PIXELFORMAT_ARGB8888,SDL_TEXTUREACCESS_STREAMING,256,224));if(!border_texture)throw std::runtime_error(SDL_GetError());SDL_SetTextureScaleMode(border_texture.get(),SDL_ScaleModeNearest);}
             if(shown_border_revision!=sgb.border_revision||shown_border_pixels!=sgb.border.data()){
@@ -586,6 +609,10 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
             }
             SDL_RenderCopy(renderer.get(),texture.get(),nullptr,&dest);
         }
+        auto fps_now=SDL_GetTicks64();
+        if(tick<fps_tick){fps_tick=tick;fps_time=fps_now;shown_fps=0;}
+        if(fps_now-fps_time>=500){shown_fps=unsigned((uint64_t(tick-fps_tick)*1000+(fps_now-fps_time)/2)/(fps_now-fps_time));fps_tick=tick;fps_time=fps_now;}
+        if(c.presentation.enabled&&c.presentation.fps)draw_fps(renderer.get(),shown_fps,width);
 #ifdef RECOMP_LAUNCHER
         if(toast_until&&SDL_TICKS_PASSED(SDL_GetTicks(),toast_until)){recomp_runtime_ui_set_toast(ui,nullptr,nullptr);toast_until=0;}
         ImGui_ImplSDLRenderer2_NewFrame();ImGui_ImplSDL2_NewFrame();ImGui::NewFrame();recomp_runtime_ui_render_imgui(ui);

@@ -79,6 +79,8 @@ def discover(rom, seeds):
     return seen
 
 def generate(rom, seeds, output, blocks=False, prefix='llr', complete=False, copied_code=()):
+    if copied_code and not complete:
+        raise ValueError('copied_code requires --complete-rom-entries; this tier does not support copied entries')
     source = (ROOT/'third_party/sameboy/Core/sm83_cpu.c').read_text()
     table = source.split('static opcode_t *opcodes[256] = {',1)[1].split('};',1)[0]
     table = re.sub(r'/\*.*?\*/', '', table, flags=re.S)
@@ -106,13 +108,7 @@ def generate(rom, seeds, output, blocks=False, prefix='llr', complete=False, cop
         # Games copy original ROM routines into writable memory at startup.
         # Bind the copied native entries to their exact original source bytes.
         # Operands remain live timed reads, and writes to either space are valid.
-        copied_sources={
-            'fdcc3c8c43813cf8731fc037d2a6d191bac75439c34b24ba1c27526e6acdc8a2':(0x403f,0x4049,0xff80),
-            '5ca7ba01642a3b27b0cc0b5349b52792795b62d3ed977e98a09390659af96b7b':(0x4bfb,0x4c05,0xff80),
-        }
         regions=[(region['source'],region['end'],region['destination']) for region in copied_code]
-        copied=copied_sources.get(hashlib.sha256(rom).hexdigest())
-        if copied:regions.append(copied)
         if regions:
             out += ['if (offset == UINT32_MAX) {', 'switch ((uint16_t)(gb->pc - 1)) {']
             addresses=set()
@@ -126,7 +122,7 @@ def generate(rom, seeds, output, blocks=False, prefix='llr', complete=False, cop
                     addresses.add(address)
                     out += [f'case 0x{address:04x}: if (opcode != 0x{rom[pos]:02x}) return 0; {prefix}_op_{rom[pos]:02x}(gb); return 1;']
                     pos+=LENGTHS[rom[pos]]
-            out += ['default: return 0;', '}', '}']
+            out += ['default: break;', '}', '}']
         dma_sources=copied_dma_sources(rom)
         if dma_sources:
             # Source-bound native entries retain live operand reads. Matching

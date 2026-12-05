@@ -65,11 +65,15 @@ const auto palette_names=[] {std::array<const char*,std::size(palettes)> a{};for
 constexpr const char* corrections[]={"Off","GBC","GBA"};
 constexpr const char* filters[]={"Nearest","Linear"};
 constexpr const char* effects[]={"Off (use filter)","Sharp","Smooth","LCD grid"};
+constexpr const char* borders[]={"Off","Dark frame","Light frame"};
+constexpr const char* fps_choices[]={"Hidden","Shown"};
 const PresentationOption options[]={
     {"palette","Palette","Native preserves the game's colors. Other choices tint the whole frame to four shades. SGB choices are palettes only; no borders or SGB hardware.",palette_names},
     {"correction","Color correction","Legacy GBC or GBA display color matrix, applied to native colors or the selected tint.",corrections},
     {"filter","Texture filter","Nearest pixels or linear interpolation. An enabled Sharp, Smooth or LCD effect selects its own sampling.",filters},
-    {"effect","Screen effect","Native host equivalents of the legacy built-in Sharp, Smooth and LCD shaders.",effects}
+    {"effect","Screen effect","Native host equivalents of the legacy built-in Sharp, Smooth and LCD shaders.",effects},
+    {"border","Frame border","A plain frame around the picture. The full game remains visible.",borders},
+    {"fps","Frame rate","Show the local game frames per second in the corner.",fps_choices}
 };
 unsigned channel(uint32_t p,unsigned shift){return (p>>shift)&255;}
 uint32_t color(uint32_t p,const PresentationSettings& s) {
@@ -97,13 +101,14 @@ std::span<const PresentationPalette> presentation_palettes(){return palettes;}
 std::span<const PresentationOption> presentation_options(){return options;}
 int presentation_value(const PresentationSettings& s,bool filter,std::string_view key) {
     if(key=="enabled")return s.enabled;if(key=="palette")return s.palette;if(key=="correction")return s.correction;
-    if(key=="filter")return filter;if(key=="effect")return s.effect;return -1;
+    if(key=="filter")return filter;if(key=="effect")return s.effect;if(key=="border")return s.border;if(key=="fps")return s.fps;return -1;
 }
 bool presentation_set(PresentationSettings& s,bool& filter,std::string_view key,int value) {
     if(key=="enabled"){if(value<0||value>1)return false;s.enabled=value!=0;return true;}
     auto it=std::find_if(std::begin(options),std::end(options),[&](const auto& o){return key==o.key;});
     if(it==std::end(options)||value<0||size_t(value)>=it->choices.size())return false;
-    if(key=="palette")s.palette=value;else if(key=="correction")s.correction=value;else if(key=="filter")filter=value!=0;else s.effect=value;
+    if(key=="palette")s.palette=value;else if(key=="correction")s.correction=value;else if(key=="filter")filter=value!=0;
+    else if(key=="effect")s.effect=value;else if(key=="border")s.border=value;else if(key=="fps")s.fps=value!=0;
     return true;
 }
 bool presentation_linear(const PresentationSettings& s,bool filter){return s.enabled&&(s.effect? s.effect!=1:filter);}
