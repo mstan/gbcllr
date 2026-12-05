@@ -6,6 +6,7 @@ namespace gbcllr {
 struct TitleVariant {
     std::string_view key,title,sha256,boxart,mod_package;
     bool color=false;
+    bool legacy_save=false; // Copy an old raw battery save on first desktop start.
 };
 struct TitleDefinition {
     std::string_view id,name,default_key;

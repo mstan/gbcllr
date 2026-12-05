@@ -25,6 +25,7 @@ def load_title(path):
         if game.get('model') not in ('dmg','cgb'):raise ValueError('Invalid hardware model')
         if not re.fullmatch(r'[0-9a-f]{64}',game.get('sha256','')):raise ValueError('Invalid cartridge identity')
         if not game.get('title'):raise ValueError('Missing game title')
+        if not isinstance(game.get('legacy_save',False),bool):raise ValueError('legacy_save must be a boolean')
         title_file(path.parent,game['boxart'])
         if game.get('mod'):title_file(path.parent,game['mod'])
     for source in data.get('hooks',[]):title_file(path.parent,source)
@@ -47,7 +48,7 @@ def emit(manifest,output):
     for key,game in data['games'].items():
         art='assets/boxart/'+key+Path(game['boxart']).suffix
         package='assets/mods/'+key+'.gbmod' if game.get('mod') else ''
-        variants.append('    {'+','.join(strings(item) for item in [key,game['title'],game['sha256'],art,package])+','+('true' if game['model']=='cgb' else 'false')+'},')
+        variants.append('    {'+','.join(strings(item) for item in [key,game['title'],game['sha256'],art,package])+','+('true' if game['model']=='cgb' else 'false')+','+('true' if game.get('legacy_save',False) else 'false')+'},')
         covers.append((str(title_file(path.parent,game['boxart'])),art))
         if game.get('mod'):mods.append((str(title_file(path.parent,game['mod'])),package))
     identity=data['id']

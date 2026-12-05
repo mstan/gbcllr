@@ -94,8 +94,17 @@ preserves both fast-forward bindings, including an editable alternate row.
 Profiles first saved before turbo existed import only those bindings from the
 old preference file; their current settings are retained. Existing gameplay
 and shortcut bindings take precedence over automatically added turbo bindings.
-Turbo follows the same saved shortcuts on/off choice as rewind and save/load;
-Restore Defaults restores the standard shortcut settings.
+Clear the binding in Settings to turn turbo off. A bound turbo input works
+independently of the saved shortcuts choice. Restore Defaults restores the
+standard shortcut settings.
+
+Titles with `legacy_save` in their cartridge data copy a correctly sized old
+in-game save on first desktop Play when no current save exists. The app checks
+beside the selected cartridge and its own program for the old ROM filename
+plus `.sav`, or the same filename with its extension replaced by `.sav`.
+The original is kept, existing saves are never replaced, and a short notice
+confirms a successful copy. Old save states are not imported. Each title's
+README states whether old controls are imported or start fresh.
 
 ## License
 

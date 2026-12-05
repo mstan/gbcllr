@@ -55,6 +55,8 @@ DesktopConfig::DesktopConfig() {
 void DesktopConfig::import_legacy_preferences(bool turbo_only) {
     std::error_code error;
     if(!legacy_preferences||(!turbo_only&&(std::filesystem::exists(profile/"desktop.cfg",error)||error)))return;
+    // SDL_GetBasePath returns NULL on Android; no adjacent desktop preferences
+    // are imported there. This is not an Android preference-directory lookup.
     char* base=SDL_GetBasePath();if(!base)return;
     const auto path=std::filesystem::path(base)/"runtime_prefs.ini";SDL_free(base);
     std::ifstream file(path);std::string line;
@@ -234,6 +236,54 @@ void DesktopConfig::persist() const {
 std::string desktop_title(const std::string& sha) {
     if(auto title=gbcllr::title_variant(sha))return std::string(title->title);
     return std::string(gbcllr::title_definition().name);
+}
+void desktop_import_legacy_save(DesktopConfig& c,gbcllr::Machine& machine,
+    const std::filesystem::path& rom,const std::filesystem::path& save) {
+    const auto* title=gbcllr::title_variant(machine.rom_identity());
+    if(!title||!title->legacy_save||(c.save_override&&!c.save_override->empty()))return;
+    const auto ram_size=machine.cartridge_ram().size();
+    if(!ram_size||machine.battery().empty())return;
+    const auto target=c.profile/"native.sav";
+    std::error_code error;
+    if(!std::filesystem::exists(target,error)&&!error) {
+        std::vector<std::filesystem::path> folders{std::filesystem::absolute(rom).parent_path()};
+        if(char* base=SDL_GetBasePath()) {
+            auto folder=std::filesystem::path(base);SDL_free(base);
+            if(folder!=folders.front())folders.push_back(std::move(folder));
+        }
+        // The old host appended .sav to the ROM filename, including its
+        // extension. Also accept the conventional extension-replaced spelling.
+        auto old_name=rom.filename();old_name+=".sav";
+        auto conventional=rom.filename();conventional.replace_extension(".sav");
+        bool found=false;
+        for(const auto& folder:folders) {
+            for(const auto& name:{old_name,conventional}) {
+                auto source=folder/name;error.clear();
+                if(!std::filesystem::is_regular_file(source,error)||error||
+                   std::filesystem::file_size(source,error)!=ram_size||error)continue;
+                try {
+                    auto bytes=gbcllr::read_file(source);std::string why;
+                    if(bytes.size()!=ram_size||!machine.load_battery(bytes,why))continue;
+                    // skip_existing preserves a save created by another app
+                    // after our first check. Never replace or remove either save.
+                    bool copied=std::filesystem::copy_file(source,target,
+                        std::filesystem::copy_options::skip_existing,error);
+                    if(error)throw std::runtime_error(error.message());
+                    if(copied)c.startup_notice="Copied your previous in-game save. The original is unchanged.";
+                    found=true;break;
+                }catch(const std::exception&) {
+                    c.startup_notice="Could not copy your previous save. The original is unchanged.";
+                    found=true;break;
+                }
+            }
+            if(found)break;
+        }
+    }
+    // Extended selection is resolved before the owning machine exists. If
+    // this import just supplied the ordinary progress, seed its separate save.
+    if(save==c.profile/"extended-native.sav"&&!std::filesystem::exists(save)&&
+       std::filesystem::exists(target))
+        std::filesystem::copy_file(target,save,std::filesystem::copy_options::skip_existing);
 }
 namespace {
 std::filesystem::path profile_path(const std::filesystem::path& supplied,std::string_view identity) {
