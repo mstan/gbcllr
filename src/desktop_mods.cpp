@@ -2,6 +2,7 @@
 #include "native_mods.hpp"
 #include "megaman_titles.hpp"
 #include "gen2_gifts.hpp"
+#include <gbcllr/title.hpp>
 #include <charconv>
 #include <cstdio>
 #include <cstring>
@@ -33,7 +34,11 @@ bool megaman(DesktopConfig& c){return c.package&&gbcllr::megaman_title_for_plugi
 bool dx_identity(DesktopConfig& c,const char* p,const char* f){return c.dx_package&&p&&f&&c.dx_package->id==p&&!std::strcmp(f,"dx-color");}
 bool weapon_identity(DesktopConfig& c,const char* p,const char* f){return (xtreme2(c)||megaman(c))&&p&&f&&c.package->id==p&&!std::strcmp(f,"weapon-cycle");}
 bool coop_identity(DesktopConfig& c,const char* p,const char* f){return xtreme2(c)&&p&&f&&c.package->id==p&&!std::strcmp(f,"coop");}
-const char* author(DesktopConfig& c){return megaman(c)?"gbcllr contributors":oracle(c)?"gbcllr and Oracle Recomp contributors":(gen2(c)||extended(c)||(c.package&&c.package->feature.plugin=="gbcllr.gen1.adaptive-view"))?"gbcllr contributors":sml2(c)?"gbcllr and Super Mario Land 2 Recomp contributors":"gbcllr and Mega Man Xtreme 2 Recomp contributors";}
+const char* author(DesktopConfig& c){
+ if(c.package&&!c.package->author.empty())return c.package->author.c_str();
+ const auto* title=gbcllr::title_variant(c.package_identity);
+ return title&&!title->mod_author.empty()?title->mod_author.data():"gbcllr contributors";
+}
 const char* dx_author(DesktopConfig& c){return c.dx_package->author.empty()?"See bundled DX credits":c.dx_package->author.c_str();}
 bool custom(DesktopConfig& c){for(auto n:widths)if(n==c.view_width)return false;return true;}
 int game_packages(DesktopConfig& c){return int(bool(c.package))+int(bool(c.dx_package));}
@@ -53,8 +58,8 @@ int package_get(void* p,int i,RecompLauncherCModPackage* out) {
   copy(out->status,c.sgb_current?"Active in current session":"Requires next start");out->enabled=c.sgb_requested;return 1;
  }
  if(i==game_packages(c)){
-  copy(out->id,presentation_package);copy(out->version,"1");copy(out->name,"Display colors and filters");copy(out->author,"gbcllr contributors");
-  copy(out->description,"Live host palettes, color correction and screen filters. Native preserves authentic game colors. SGB choices are palette-only tints.");
+  copy(out->id,presentation_package);copy(out->version,"1");copy(out->name,"Presentation");copy(out->author,"gbcllr contributors");
+  copy(out->description,"Live palettes, screen effects, frame borders and an optional FPS counter. Native preserves authentic game colors.");
   copy(out->status,"Built in; applies live in Mods");out->enabled=c.presentation.enabled;return 1;
  }
  if(c.dx_package&&i==1){
@@ -84,9 +89,9 @@ int feature_get(void* p,int i,RecompLauncherCModFeature* out) {
   out->enabled=c.sgb_requested;out->option_count=2;out->channel=RECOMP_MOD_CHANNEL_EXPERIMENTAL;return 1;
  }
  if(i==game_features(p)){
-  copy(out->id,presentation_feature);copy(out->package_id,presentation_package);copy(out->package_version,"1");copy(out->package_name,"Display colors and filters");
-  copy(out->name,"Display colors and filters");copy(out->group,"Presentation");copy(out->author,"gbcllr contributors");
-  copy(out->description,"Change palettes, color correction and filters live from the in-game Mods menu. Applies to gameplay, battles and menus. SGB palettes do not enable SGB hardware or borders.");
+  copy(out->id,presentation_feature);copy(out->package_id,presentation_package);copy(out->package_version,"1");copy(out->package_name,"Presentation");
+  copy(out->name,"Display");copy(out->group,"Presentation");copy(out->author,"gbcllr contributors");
+  copy(out->description,"Change palettes, color correction, screen effects, frame borders and FPS live. SGB palettes are tints; cartridge-supplied SGB borders have their own control.");
   copy(out->status,c.presentation.enabled?"Enabled":"Disabled");out->enabled=c.presentation.enabled;out->option_count=int(gbcllr::presentation_options().size());out->quick=1;return 1;
  }
  if(megaman(c)&&i==4&&c.dx_package){

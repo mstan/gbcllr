@@ -216,7 +216,8 @@ void DesktopConfig::persist() const {
        <<"\nrom "<<std::quoted(rom)<<"\nboot "<<std::quoted(boot)<<"\ncontroller_guid "<<std::quoted(gamepad_guid)<<'\n';
     out<<"sgb_requested "<<sgb_requested<<"\nsgb_colors "<<sgb_colors<<"\nsgb_border "<<sgb_border<<"\nsgb_boot "<<std::quoted(sgb_boot)<<'\n';
     out<<"presentation_enabled "<<presentation.enabled<<"\npresentation_palette "<<presentation.palette
-       <<"\npresentation_correction "<<presentation.correction<<"\npresentation_effect "<<presentation.effect<<'\n';
+       <<"\npresentation_correction "<<presentation.correction<<"\npresentation_effect "<<presentation.effect
+       <<"\npresentation_border "<<presentation.border<<"\npresentation_fps "<<presentation.fps<<'\n';
     out<<"link_rom "<<std::quoted(link_rom)<<"\nlink_boot "<<std::quoted(link_boot)
        <<"\nlink_save "<<std::quoted(link_save)<<"\nlink_state "<<std::quoted(link_state)<<'\n';
     auto bindings=[&](const char* name,const auto& values){out<<name;for(auto v:values)out<<' '<<v;out<<'\n';};
@@ -355,24 +356,10 @@ std::filesystem::path profile_path(const std::filesystem::path& supplied,std::st
 void bind_package(DesktopConfig& c,const std::string& identity) {
     c.package_profile=profile_path(c.profile_override,identity);
     char* executable_base=SDL_GetBasePath();std::filesystem::path assets=std::filesystem::u8path(executable_base?executable_base:".");SDL_free(executable_base);
-    const bool gen2_gold=identity=="fb0016d27b1e5374e1ec9fcad60e6628d8646103b5313ca683417f52b97e7e4e";
-    const bool gen2_silver=identity=="72b190859a59623cbef6c49d601f8de52c1d2331b4f08a8d2acc17274fc19a8c";
-    const bool gen2_crystal=identity=="fdcc3c8c43813cf8731fc037d2a6d191bac75439c34b24ba1c27526e6acdc8a2";
-    std::string gen1_package;
-    std::string oracle_package;
-    if(identity=="0b56b78a9e45452e98c33edd111234931f1e034dc097f6f23082eb8db6055474")oracle_package="assets/mods/ages-adaptive.gbmod";
-    if(identity=="862a51368fb30539279d336b3fe193b43876d2cb15c87a36f5da517804ab3971")oracle_package="assets/mods/seasons-adaptive.gbmod";
-    if(identity=="5ca7ba01642a3b27b0cc0b5349b52792795b62d3ed977e98a09390659af96b7b")gen1_package="assets/mods/red-adaptive.gbmod";
-    if(identity=="2a951313c2640e8c2cb21f25d1db019ae6245d9c7121f754fa61afd7bee6452d")gen1_package="assets/mods/blue-adaptive.gbmod";
-    if(identity=="8cbaa499397e4f1a679c992ea9382a2dd7942ab398b48c19829c2d9529de47bf")gen1_package="assets/mods/yellow-adaptive.gbmod";
-#if GBCLLR_GEN1_EXTENDED_ASSETS
-    if(identity=="5ca7ba01642a3b27b0cc0b5349b52792795b62d3ed977e98a09390659af96b7b")gen1_package="assets/mods/red-extended.gbmod";
-    if(identity=="2a951313c2640e8c2cb21f25d1db019ae6245d9c7121f754fa61afd7bee6452d")gen1_package="assets/mods/blue-extended.gbmod";
-#endif
     const auto* megaman=gbcllr::megaman_title_for_rom(identity);
     const auto* declared_title=gbcllr::title_variant(identity);
-    c.bundled_package=megaman?assets/("assets/mods/"+std::string(megaman->key)+"-adaptive.gbmod"):assets/(!oracle_package.empty()?oracle_package:!gen1_package.empty()?gen1_package:gen2_gold?"assets/mods/gold-adaptive.gbmod":gen2_silver?"assets/mods/silver-adaptive.gbmod":gen2_crystal?"assets/mods/crystal-adaptive.gbmod":identity=="42045a1642f77b568534ab85b9db93c8a33d2b95c38ae84c987f497e8d52f97f"?"assets/mods/sml2-adaptive.gbmod":"assets/mods/xtreme2-adaptive.gbmod");
-    if(declared_title&&!declared_title->mod_package.empty())c.bundled_package=assets/declared_title->mod_package;
+    c.bundled_package=declared_title&&!declared_title->mod_package.empty()
+        ?assets/declared_title->mod_package:std::filesystem::path{};
     c.package.reset();c.dx_package.reset();
     if(megaman) {
         auto dx_path=c.package_profile/"native-dx-package.gbmod";
@@ -381,7 +368,7 @@ void bind_package(DesktopConfig& c,const std::string& identity) {
     }
     auto installed=c.package_profile/"native-package.gbmod";
     auto package_path=!c.package_override.empty()?c.package_override:std::filesystem::exists(installed)?installed:c.bundled_package;
-    if(!c.package_override.empty()||(((declared_title&&!declared_title->mod_package.empty())||megaman||!oracle_package.empty()||!gen1_package.empty()||gen2_gold||gen2_silver||gen2_crystal||identity=="e37a14a8e61bd64f2226dacc26a7ee75dd90abfcf88c5016eb97b76ecda0ddca"||identity=="42045a1642f77b568534ab85b9db93c8a33d2b95c38ae84c987f497e8d52f97f")&&std::filesystem::exists(package_path))) {
+    if(!c.package_override.empty()||(!package_path.empty()&&std::filesystem::exists(package_path))) {
         c.package=gbcllr::read_mod_package(package_path,identity);
         if(c.package->feature.plugin=="gbcllr.xtreme2.coop"&&!c.coop_first_saved)c.coop_first=c.package->feature.player1_character;
         if(c.package->feature.plugin=="gbcllr.xtreme2.coop"&&!c.coop_enabled_saved)

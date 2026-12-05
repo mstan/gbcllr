@@ -5,7 +5,7 @@ an exact engine revision and keep only their own identity, hooks, art and mods.
 
 The engine provides DMG/CGB machines, native instruction specialization,
 build-selected host services, native saves, current-build checkpoints, rewind,
-controller bindings, native enhancement packages and the shared recomp-ui launcher.
+controller bindings, native enhancement packages and the shared recomp-ui launcher. The Presentation mod provides palettes, Sharp/Smooth/LCD screen effects, optional plain frame borders and a local FPS counter. Borders and FPS default off and remember the player's choice.
 Coverage depends on the selected cartridge and qualified system profile.
 
 ## Source checkout
@@ -16,7 +16,7 @@ git clone --recurse-submodules https://github.com/mstan/gbcllr.git
 
 The engine owns title generation, launcher, settings, input and packaging. A
 title's `games.json` supplies its supported original cartridge identities and
-presentation data. No title-local launcher, build script or CMake file is needed:
+presentation data. `mod: builtin:name` selects an engine-owned mod plan; `mod_author` supplies its displayed attribution. Explicit `copied_code` ranges declare guarded routines copied into guest RAM. Optional `features` selects existing native services (`oracle-native-data` and `oracle-owner-cache`). No title-local launcher, build script or CMake file is needed:
 
 ```sh
 python gbcllr/tools/title.py --manifest games.json --rom red=/owned/red.gb --rom blue=/owned/blue.gb --build-dir build

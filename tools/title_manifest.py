@@ -10,6 +10,14 @@ def title_file(root,relative):
         raise ValueError(f'Missing or external title input: {relative}')
     return path
 
+def mod_file(root,value):
+    if not isinstance(value,str):raise ValueError('mod must be a path or builtin:name')
+    if value.startswith('builtin:'):
+        name=value.removeprefix('builtin:')
+        if not re.fullmatch(r'[a-z0-9][a-z0-9-]*',name):raise ValueError('Invalid built-in mod name')
+        return title_file(Path(__file__).resolve().parents[1]/'mods',name+'.gbmod')
+    return title_file(root,value)
+
 def load_title(path):
     path=Path(path).resolve()
     data=json.loads(path.read_text(encoding='utf-8-sig'))
@@ -18,6 +26,9 @@ def load_title(path):
     if not isinstance(identity,str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]*',identity):
         raise ValueError('Title manifest requires a stable id using letters, digits, hyphens or underscores')
     if not isinstance(data.get('legacy_preferences',False),bool):raise ValueError('legacy_preferences must be a boolean')
+    features=data.get('features',[])
+    if not isinstance(features,list) or any(item not in ('oracle-native-data','oracle-owner-cache') for item in features):
+        raise ValueError('Unsupported title feature')
     games=data.get('games',{})
     if not games or data.get('default') not in games:raise ValueError('Title has no valid default variant')
     for key,game in games.items():
@@ -37,7 +48,8 @@ def load_title(path):
             if not 0<=start<end or not (0xc000<=destination<0xe000 or 0xff80<=destination<0xffff) or destination+end-start>(0xe000 if destination<0xe000 else 0xffff):
                 raise ValueError('copied_code must map an original ROM range into writable code memory')
         title_file(path.parent,game['boxart'])
-        if game.get('mod'):title_file(path.parent,game['mod'])
+        if game.get('mod'):mod_file(path.parent,game['mod'])
+        if not isinstance(game.get('mod_author',''),str):raise ValueError('mod_author must be a string')
     for source in data.get('hooks',[]):title_file(path.parent,source)
     return path,data
 
@@ -57,16 +69,19 @@ def emit(manifest,output):
     variants=[];covers=[];mods=[]
     for key,game in data['games'].items():
         art='assets/boxart/'+key+Path(game['boxart']).suffix
-        package='assets/mods/'+key+'.gbmod' if game.get('mod') else ''
-        variants.append('    {'+','.join(strings(item) for item in [key,game['title'],game['sha256'],art,package])+','+('true' if game['model']=='cgb' else 'false')+','+strings(game.get('legacy_save',''))+'},')
+        mod=game.get('mod','')
+        package=('assets/mods/'+mod.removeprefix('builtin:')+'.gbmod' if mod.startswith('builtin:') else 'assets/mods/'+key+'.gbmod') if mod else ''
+        variants.append('    {'+','.join(strings(item) for item in [key,game['title'],game['sha256'],art,package])+','+('true' if game['model']=='cgb' else 'false')+','+strings(game.get('legacy_save',''))+','+strings(game.get('mod_author',''))+'},')
         covers.append((str(title_file(path.parent,game['boxart'])),art))
-        if game.get('mod'):mods.append((str(title_file(path.parent,game['mod'])),package))
+        if mod:mods.append((str(mod_file(path.parent,mod)),package))
     identity=data['id']
     title=data.get('name',data['games'][data['default']]['title'])
     text=['namespace {','constexpr gbcllr::TitleVariant title_variants[] = {',*variants,'};']
     text+=['const gbcllr::TitleDefinition compiled_title{'+','.join(strings(item) for item in [identity,title,data['default']])+',title_variants,'+('true' if data.get('legacy_preferences',False) else 'false')+'};','}']
     write_changed(output/'title_config.inc','\n'.join(text)+'\n')
     lines=['# Generated title metadata. Do not commit.']
+    for feature,option in [('oracle-native-data','GBCLLR_ORACLE_GFX_DATA'),('oracle-owner-cache','GBCLLR_ORACLE_SHARED_OWNER')]:
+        lines.append('set('+option+' '+('ON' if feature in data.get('features',[]) else 'OFF')+' CACHE BOOL "Declared title service" FORCE)')
     for name,values in [('GBCLLR_TITLE_HOOKS',[str(title_file(path.parent,item)) for item in data.get('hooks',[])]),
                         ('GBCLLR_TITLE_ASSET_SOURCES',[item[0] for item in covers+mods]),
                         ('GBCLLR_TITLE_ASSET_DESTINATIONS',[item[1] for item in covers+mods])]:
