@@ -108,6 +108,9 @@ Within a tier the old save id takes priority; the newest correctly sized,
 readable candidate for that name wins. The original is kept and current saves
 are never replaced. Publication uses the shared persistence core's atomic
 creation transaction, so failed copies leave no partial current save.
+The search runs once per profile, recorded by an empty `legacy-save-adopted`
+file there: an old save is copied in at most once, clearing the save afterwards
+starts fresh, and the launcher's save Import can bring a file in again.
 Red and Blue each adopt the one old `Pokemon_Red_Blue.sav` on their own first
 Play. Old save states are not imported. Each title's README states whether
 old controls are imported or start fresh.
