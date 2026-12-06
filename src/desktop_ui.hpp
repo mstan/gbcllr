@@ -98,6 +98,9 @@ std::string desktop_title(const std::string& rom_sha);
 // Validate and stage the selected cartridge's own packages before Play. Errors
 // are returned through the launcher's Mods provider without closing its window.
 void desktop_stage_cartridge(DesktopConfig&,const std::filesystem::path&);
+// Refuses the selected mods with the preparation failure when they need data
+// that could not be prepared; stock play and other mods are never refused.
+void desktop_require_native_data(const DesktopConfig&);
 // Called on the owning machine, after Play selected the final cartridge/profile.
 void desktop_import_legacy_save(DesktopConfig&,gbcllr::Machine&,
     const std::filesystem::path& rom,const std::filesystem::path& save,std::span<const uint8_t> image);

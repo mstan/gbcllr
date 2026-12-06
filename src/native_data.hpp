@@ -38,6 +38,9 @@ public:
 // The application prepares data from the selected original before constructing
 // a machine. Runtime tables are immutable and never part of speculative saves.
 void prepare_native_data(const std::filesystem::path& original,const std::filesystem::path& cache);
+// This run's preparation failure for an original (empty when none). Stock play
+// never needs the data; only a mod that does is refused with this text.
+std::string native_data_failure(std::string_view cartridge);
 // Original donor cartridges supplied through the shared noninteractive interface.
 struct NativeDataSourceRequirement {std::string_view id,name,sha256;};
 std::span<const NativeDataSourceRequirement> native_data_source_requirements(std::string_view cartridge);

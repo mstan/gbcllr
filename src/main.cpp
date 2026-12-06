@@ -104,7 +104,10 @@ int main(int argc,char** argv) {
 #ifdef GBCLLR_SDL
         if(window)data_cache=desktop_config.profile;
 #endif
-        gbcllr::prepare_native_data(rom,data_cache);
+        // Logged once when it fails; stock play continues and a mod that needs
+        // the data was already refused (desktop) or reports it at its guard.
+        try {gbcllr::prepare_native_data(rom,data_cache);}
+        catch(const std::exception& error){std::cerr<<"gbcllr: "<<error.what()<<'\n';}
         if(!mod_package.empty()&&!window)opts.mods.push_back(gbcllr::read_mod_package(mod_package,gbcllr::sha256(image)).feature);
         for(const auto& package:additional_mods)opts.mods.push_back(gbcllr::read_mod_package(package,gbcllr::sha256(image)).feature);
         gbcllr::Machine m(image,opts);

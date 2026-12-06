@@ -7,6 +7,7 @@
 #include "yellow_species_tables.hpp"
 #include "sml2_color.hpp"
 #include "gen1_native_mods.hpp"
+#include <gbcllr/diagnostics.hpp>
 #include <gbcllr/title.hpp>
 #include <algorithm>
 #include <array>
@@ -36,6 +37,7 @@ uint64_t number(std::span<const uint8_t> data,size_t at,unsigned width){
 template<class T> std::vector<T> values(std::span<const uint8_t> bytes,size_t count){std::vector<T> out;out.reserve(count);for(size_t i=0;i<count;++i)out.push_back(T(number(bytes,i*sizeof(T),sizeof(T))));return out;}
 struct Loaded {std::string rom;std::shared_ptr<const NativeData> data;};
 std::map<std::string,Loaded,std::less<>> loaded;
+std::map<std::string,std::string,std::less<>> failures; // Original cartridge -> this run's preparation failure.
 std::mutex prepare_mutex;
 constexpr NativeDataSourceRequirement source_requirements[]={{"crystal-en-1.1","Pok\u00e9mon Crystal (English v1.1)","fdcc3c8c43813cf8731fc037d2a6d191bac75439c34b24ba1c27526e6acdc8a2"}};
 std::map<std::string,std::filesystem::path,std::less<>> content_sources;
@@ -96,16 +98,22 @@ std::span<const NativeDataSourceRequirement> native_data_source_requirements(std
 std::string add_native_data_source(const std::filesystem::path& original,std::string_view expected_id){
     auto path=std::filesystem::absolute(original);auto identity=sha256(read_file(path));
     for(const auto& requirement:source_requirements)if(identity==requirement.sha256&&(expected_id.empty()||expected_id==requirement.id)){
-        std::lock_guard guard(prepare_mutex);content_sources.insert_or_assign(std::string(requirement.id),path);return std::string(requirement.id);
+        std::lock_guard guard(prepare_mutex);content_sources.insert_or_assign(std::string(requirement.id),path);failures.clear();return std::string(requirement.id);
     }
     throw std::runtime_error("Choose the original English v1.1 Pok\u00e9mon Crystal cartridge.");
 }
-void remove_native_data_source(std::string_view id){std::lock_guard guard(prepare_mutex);content_sources.erase(std::string(id));}
+void remove_native_data_source(std::string_view id){std::lock_guard guard(prepare_mutex);content_sources.erase(std::string(id));failures.clear();}
+std::string native_data_failure(std::string_view cartridge){
+    std::lock_guard guard(prepare_mutex);auto found=failures.find(cartridge);return found==failures.end()?std::string{}:found->second;
+}
 void prepare_native_data(const std::filesystem::path& original,const std::filesystem::path& requested_cache){
     std::lock_guard guard(prepare_mutex);
     const auto identity=sha256(read_file(original));const auto* title=title_variant(identity);
     if(!title||title->native_data.empty())return;
     auto found=loaded.find(title->native_data);if(found!=loaded.end()&&found->second.rom==identity)return;
+    // A failure is logged once and kept for this run; a new content source retries.
+    if(auto failed=failures.find(identity);failed!=failures.end())throw std::runtime_error(failed->second);
+    try {
     auto cache=requested_cache;
     if(cache.empty()){
 #ifdef _WIN32
@@ -146,5 +154,13 @@ void prepare_native_data(const std::filesystem::path& original,const std::filesy
     else if(title->native_data=="mm3-dx")mm34_dx::bindMm3(*data);else if(title->native_data=="mm4-dx")mm34_dx::bindMm4(*data);
     else if(title->native_data=="mm5-dx")mm5_dx::bind(*data);else if(title->native_data=="yellow-gen2")yellow_species_tables::bind(*data);else if(title->native_data=="sml2-dx")sml2_color::bind(*data);else throw std::runtime_error("Unsupported native game-data service");
     loaded.insert_or_assign(std::string(title->native_data),Loaded{identity,std::move(data)});
+    }catch(const std::exception& error) {
+        // Stock play never needs this data; a mod that does reports this text.
+        std::string text=error.what();
+        const auto log=diagnostic_failure("Game data preparation failed: "+text);
+        if(!log.empty()&&text.find("; see ")==std::string::npos){auto utf8=log.u8string();text+=" (log: "+std::string(utf8.begin(),utf8.end())+")";} // Reader failures already name theirs.
+        failures.insert_or_assign(identity,text);
+        throw std::runtime_error(text);
+    }
 }
 }

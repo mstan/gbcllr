@@ -459,8 +459,15 @@ void desktop_stage_cartridge(DesktopConfig& c,const std::filesystem::path& path)
         c.package_profile=std::move(selected.package_profile);
     }
     c.sgb_supported=image.size()>0x146&&image[0x146]==3;
-    gbcllr::prepare_native_data(path,c.package_profile);
+    try {gbcllr::prepare_native_data(path,c.package_profile);}
+    catch(const std::exception&){} // Recorded; Play checks desktop_require_native_data.
     c.rom=std::filesystem::absolute(path).string();
+}
+void desktop_require_native_data(const DesktopConfig& c) {
+    const auto failure=gbcllr::native_data_failure(c.package_identity);
+    const bool extended=c.package&&c.package->feature.plugin=="gbcllr.gen1.extended";
+    if(!failure.empty()&&(dx_save_selected(c,true)||extended_save_selected(c,extended)))
+        throw std::runtime_error(failure+". Turn the mod off to play.");
 }
 gbcllr::Model desktop_boot_model(const DesktopBootContext& context,std::string_view identity,
     uint8_t color_flag,std::string_view boot_sha) {
@@ -601,7 +608,12 @@ bool desktop_prepare(DesktopConfig& c,std::filesystem::path& rom,std::filesystem
     bind_package(c,identity);
     const auto* declared_title=gbcllr::title_variant(identity);
     if(!rom.empty())c.rom=std::filesystem::absolute(rom).string();
-    if(!c.rom.empty()&&std::filesystem::is_regular_file(c.rom))gbcllr::prepare_native_data(c.rom,c.package_profile);
+    if(!c.rom.empty()&&std::filesystem::is_regular_file(c.rom)) {
+        // A failure never keeps the launcher closed: open it so the player can
+        // turn off a selected mod that needs the data, or play without it.
+        try {gbcllr::prepare_native_data(c.rom,c.package_profile);}catch(const std::exception&){}
+        try {desktop_require_native_data(c);}catch(const std::exception&){if(repair_in_launcher)show=force=true;}
+    }
     if(!boot.empty()){if(options.sgb_service)c.sgb_boot=std::filesystem::absolute(boot).string();else c.boot=std::filesystem::absolute(boot).string();}
     DesktopBootContext boot_context{c,c.original_explicit_model};
     {
@@ -742,6 +754,7 @@ bool desktop_prepare(DesktopConfig& c,std::filesystem::path& rom,std::filesystem
         if(repair_in_launcher)return select_other_rom(rom,true);
         throw std::runtime_error("desktop profile cartridge identity differs");
     }
+    desktop_require_native_data(c); // Starts without the launcher report the real cause.
     options.model=desktop_boot_model(boot_context,identity,image.size()>0x143?image[0x143]:0,
         boot.empty()?std::string{}:gbcllr::sha256(gbcllr::read_file(boot)));
 #if GBCLLR_HLE_ONLY
