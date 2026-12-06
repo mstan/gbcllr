@@ -1025,8 +1025,9 @@ def story_styles3(original, view, arrays):
 
 def freeze(args):
     lines = ['#pragma once', '#include <cstdint>', 'namespace gbcllr::mm34_dx {']
-    provenance = []
+    provenance = [];typed={}
     for title, identity, member, patch_id, base, attributes, scenes, resources in INPUTS:
+        if getattr(args,'title',None) not in (None,title):continue
         original = getattr(args, f'original{title}').read_bytes()
         if hashlib.sha256(original).hexdigest() != identity:
             raise ValueError(f'Wrong original Mega Man {title} USA cartridge')
@@ -1159,6 +1160,7 @@ def freeze(args):
         background = background_data(title, original, view, arrays)
         for name, values in arrays.items():
             typ = 'uint32_t' if name in ('actor_art_offsets', 'actor_pose_keys', 'actor_pose_offsets', 'background_records', 'metatile_records', 'iv_style_texture_records', 'story_style_texture_records') else 'uint16_t' if name in ('stage_layouts', 'resource_layouts', 'palette_pointers', 'palette_words', 'body_addresses', 'body_offsets', 'actor_pose_addresses', 'menu_bottom', 'menu_top', 'title_palettes', 'select_palettes', 'select_alternate_palettes', 'select_oam_offsets', 'ending_palettes', 'background_extra_keys', 'intro_pose_addresses', 'intro_palettes', 'password_palettes', 'credits_palettes', 'credits_map_sources', 'iv_cast_palettes', 'iv_style_addresses', 'iv_style_palettes', 'story_style_addresses', 'story_style_palettes', 'story_map_styles', 'story_award_palettes', 'iv_award_object_palettes', 'story_map_records') else 'uint8_t'
+            typed[f'mm{title}_{name}']=(typ,values)
             lines.append(f'inline constexpr {typ} mm{title}_{name}[{len(values)}]={{')
             lines.extend(','.join(map(str, values[start:start+32]))+',' for start in range(0, len(values), 32))
             lines.append('};')
@@ -1173,6 +1175,13 @@ def freeze(args):
                                reserved_body_art=[4, art_source, art_size], reserved_body_fallbacks=body_fallbacks, **actors, **menu, **fixed, **select, **ending, **background, **managed, **story))
     lines.append('}')
     header = ('\n'.join(lines)+'\n').encode()
+    if getattr(args,'native_output',None):
+        from native_data import write_data,write_bindings
+        selected=args.title
+        if selected not in (3,4):raise ValueError('Native data requires one selected cartridge')
+        checksum=write_data(args.native_output,INPUTS[selected-3][1],hashlib.sha256(header).hexdigest(),typed)
+        if getattr(args,'bindings',None):write_bindings(args.bindings,'mm34_dx',typed,checksum,'Mm'+str(selected))
+        return
     args.output.mkdir(parents=True, exist_ok=True)
     (args.output/'mm34_dx_data.hpp').write_bytes(header)
     manifest = dict(format=1, header_sha256=hashlib.sha256(header).hexdigest(),
@@ -1188,7 +1197,13 @@ def freeze(args):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     for title in (3, 4):
-        parser.add_argument(f'--original{title}', type=Path, required=True)
-        parser.add_argument(f'--patch{title}', type=Path, required=True)
+        parser.add_argument(f'--original{title}', type=Path)
+        parser.add_argument(f'--patch{title}', type=Path)
     parser.add_argument('--output', type=Path, required=True)
-    freeze(parser.parse_args())
+    parser.add_argument("--title",type=int,choices=(3,4))
+    parser.add_argument("--native-output",type=Path)
+    parser.add_argument("--bindings",type=Path)
+    args=parser.parse_args()
+    for title in ((args.title,) if args.title else (3,4)):
+        if not getattr(args,f"original{title}") or not getattr(args,f"patch{title}"):parser.error("Provide the selected original cartridge and authored patch")
+    freeze(args)

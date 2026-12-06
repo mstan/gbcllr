@@ -280,6 +280,7 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
     };
 #ifdef RECOMP_LAUNCHER
     auto colors_provider=desktop_mod_provider(c);
+    DesktopSourcePickers source_pickers(c,colors_provider);
     MenuCallbacks callbacks;
     callbacks.get=[&](const RecompRuntimeUiItem* i,int* v) {
         std::string k=i->key;

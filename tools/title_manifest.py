@@ -3,6 +3,16 @@ import argparse
 import json
 from pathlib import Path
 import re
+import hashlib
+
+NATIVE_DATA={
+    'yellow-gen2':(('crystal_species.py','species_graphics.py'),'gen1'),
+    'mm1-dx':(('mm1_dx_data.py',),'mm1'),
+    'mm2-dx':(('mm1_dx_data.py',),'mm2'),
+    'mm3-dx':(('mm3_dx_data.py','mm5_dx_data.py'),'mm3'),
+    'mm4-dx':(('mm3_dx_data.py','mm5_dx_data.py'),'mm4'),
+    'mm5-dx':(('mm5_dx_data.py',),'mm5'),
+    'sml2-dx':(('sml2_presentation.py','mm5_dx_data.py'),'sml2')}
 
 def title_file(root,relative):
     path=(root/relative).resolve()
@@ -39,6 +49,12 @@ def load_title(path):
         legacy=game.get('legacy_save','')
         if not isinstance(legacy,str) or (legacy and not re.fullmatch(r'[A-Za-z0-9_.-]+',legacy)):
             raise ValueError('legacy_save must be the old save id')
+        extended=game.get('legacy_extended_save','')
+        if not isinstance(extended,str) or (extended and not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*',extended)):
+            raise ValueError('legacy_extended_save must be the old Extended save id')
+        dx_save=game.get('legacy_dx_save','')
+        if not isinstance(dx_save,str) or (dx_save and not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*',dx_save)):
+            raise ValueError('legacy_dx_save must be the old DX save id')
         regions=game.get('copied_code',[])
         if not isinstance(regions,list):raise ValueError('copied_code must be a list')
         for region in regions:
@@ -50,6 +66,8 @@ def load_title(path):
         title_file(path.parent,game['boxart'])
         if game.get('mod'):mod_file(path.parent,game['mod'])
         if not isinstance(game.get('mod_author',''),str):raise ValueError('mod_author must be a string')
+        if game.get('native_data') and game['native_data'] not in NATIVE_DATA:raise ValueError('Unsupported native data provider')
+        if game.get('dx_mod'):mod_file(path.parent,game['dx_mod'])
     for source in data.get('hooks',[]):title_file(path.parent,source)
     return path,data
 
@@ -71,15 +89,24 @@ def emit(manifest,output):
         art='assets/boxart/'+key+Path(game['boxart']).suffix
         mod=game.get('mod','')
         package=('assets/mods/'+mod.removeprefix('builtin:')+'.gbmod' if mod.startswith('builtin:') else 'assets/mods/'+key+'.gbmod') if mod else ''
-        variants.append('    {'+','.join(strings(item) for item in [key,game['title'],game['sha256'],art,package])+','+('true' if game['model']=='cgb' else 'false')+','+strings(game.get('legacy_save',''))+','+strings(game.get('mod_author',''))+'},')
+        kind=game.get('native_data','');revision='';dx=game.get('dx_mod','')
+        dx_package=('assets/mods/'+dx.removeprefix('builtin:')+'.gbmod' if dx.startswith('builtin:') else 'assets/mods/'+key+'-dx.gbmod') if dx else ''
+        if kind:
+            engine=Path(__file__).resolve().parents[1];readers,resource=NATIVE_DATA[kind]
+            sources=[engine/'tools'/name for name in ('native_data.py','prepare_native_data.py','rom_reference.py',*readers)]
+            sources+=sorted((engine/'mods/data'/resource).glob('*'))
+            revision=hashlib.sha256(b''.join(source.read_bytes() for source in sources)).hexdigest()
+        variants.append('    {'+','.join(strings(item) for item in [key,game['title'],game['sha256'],art,package])+','+('true' if game['model']=='cgb' else 'false')+','+','.join(strings(item) for item in [game.get('legacy_save',''),game.get('mod_author',''),kind,revision,dx_package,game.get('legacy_extended_save',''),game.get('legacy_dx_save','')])+'},')
         covers.append((str(title_file(path.parent,game['boxart'])),art))
         if mod:mods.append((str(mod_file(path.parent,mod)),package))
+        if dx:mods.append((str(mod_file(path.parent,dx)),dx_package))
     identity=data['id']
     title=data.get('name',data['games'][data['default']]['title'])
     text=['namespace {','constexpr gbcllr::TitleVariant title_variants[] = {',*variants,'};']
     text+=['const gbcllr::TitleDefinition compiled_title{'+','.join(strings(item) for item in [identity,title,data['default']])+',title_variants,'+('true' if data.get('legacy_preferences',False) else 'false')+'};','}']
     write_changed(output/'title_config.inc','\n'.join(text)+'\n')
     lines=['# Generated title metadata. Do not commit.']
+    lines.append('set(GBCLLR_TITLE_NATIVE_DATA '+ ' '.join(cmake_quote(item) for item in sorted({game['native_data'] for game in data['games'].values() if game.get('native_data')}))+')')
     for feature,option in [('oracle-native-data','GBCLLR_ORACLE_GFX_DATA'),('oracle-owner-cache','GBCLLR_ORACLE_SHARED_OWNER')]:
         lines.append('set('+option+' '+('ON' if feature in data.get('features',[]) else 'OFF')+' CACHE BOOL "Declared title service" FORCE)')
     for name,values in [('GBCLLR_TITLE_HOOKS',[str(title_file(path.parent,item)) for item in data.get('hooks',[])]),

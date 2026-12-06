@@ -1,5 +1,6 @@
 // World-map/actor compositor adapted from the SML2 donor feeb8943e07b1adf.
-// All executing read sites below are byte-qualified against the stock UE v1.2.
+// Read sites target stock UE v1.0. Twenty-seven retain their v1.2 contexts;
+// the four home-bank fireball sites move back three bytes in v1.0.
 #include "sml2_native_mods.hpp"
 #include "native_mods.hpp"
 #include "sml2_color.hpp"
@@ -31,6 +32,7 @@ struct Sml2NativeMods::Impl {
   unsigned fireball_slot=0;
   uint8_t animation_source[128]{},animation_color[128]{},animation_ready=0;
   uint8_t vram[0x2000]{},map[0x3000]{},blockdef[0x200]{},box[48]{},oam[160]{};
+  uint8_t boss_original_map[2048]{},boss_color_map[2048]{};
   uint32_t bg[32]{},obj[32]{};
   uint8_t lcdc=0,wx=0,wy=0,scx=0,scy=0,stage=0,power=0,color_scene=0,fixed_scene=0;
   uint8_t cloud_scroll[3]{};
@@ -96,16 +98,31 @@ struct Sml2NativeMods::Impl {
   }
   return false;
  }
- static uint8_t fixed_paint(unsigned scene,unsigned cell,uint8_t source){
+ bool fixed_matches(unsigned scene,unsigned cell,uint8_t source)const {
+  if(source==sml2_color::fixed_old_map[scene*2048+cell])return true;
+  for(unsigned i=sml2_color::fixed_variant_offsets[scene];i<sml2_color::fixed_variant_offsets[scene+1];++i){
+   auto record=sml2_color::fixed_variant_records+i*3;
+   if(record[0]==cell&&record[1]==source)return true;
+  }
+  return false;
+ }
+ uint8_t fixed_paint(unsigned scene,unsigned cell,uint8_t source)const {
   // A qualified native producer overwrites this entire rectangle, including
   // blanks. Never resurrect the checkpoint's preceding prize beneath it.
   if(paid_course(scene)>=0&&paid_panel_cell(cell))return source;
-  unsigned at=scene*2048+cell;return source==sml2_color::fixed_old_map[at]?sml2_color::fixed_color_map[at]:source;
+  if(s.fixed_scene==scene+1&&sml2_color::fixed_bosses[scene])return source==s.boss_original_map[cell]?s.boss_color_map[cell]:source;
+  unsigned at=scene*2048+cell;if(source==sml2_color::fixed_old_map[at])return sml2_color::fixed_color_map[at];
+  for(unsigned i=sml2_color::fixed_variant_offsets[scene];i<sml2_color::fixed_variant_offsets[scene+1];++i){
+   auto record=sml2_color::fixed_variant_records+i*3;
+   if(record[0]==cell&&record[1]==source)return uint8_t(record[2]);
+  }
+  return source;
  }
  uint8_t color_tile(int x,int y,uint8_t source)const {
   if(!s.color_scene||!s.valid||x<0||x>=4096||y<0||y>=768)return source;
   unsigned cell=(y>>4)*256+(x>>4);auto block=s.map[cell];if(block>127)return source;
-  int t=sml2_color::block_tile(s.stage,graphics_power(),cell,block,((y&8)?2:0)+((x&8)?1:0));
+  unsigned part=((y&8)?2:0)+((x&8)?1:0);
+  int t=boss_scene()?sml2_color::boss_block_tile(s.stage,cell,block,part):sml2_color::block_tile(s.stage,graphics_power(),cell,block,part);
   return t<0?source:uint8_t(t);
  }
  int view_left()const {
@@ -118,6 +135,32 @@ struct Sml2NativeMods::Impl {
   if(row<3){while(lo>0&&!(s.box[row*16+lo]&2)&&!(s.box[row*16+lo-1]&1))--lo;
    while(hi<15&&!(s.box[row*16+hi]&1)&&!(s.box[row*16+hi+1]&2))++hi;}
   s.bound_left=lo*256;s.bound_right=(hi+1)*256;
+ }
+ bool boss_geometry_matches()const {
+  int boss=sml2_color::boss_index(s.stage);if(!s.valid||boss<0||std::memcmp(s.blockdef,sml2_color::boss_blocks_original+boss*512,512))return false;
+  unsigned total=0,hit=0;
+  for(int y=0;y<136;y+=16)for(int x=0;x<160;x+=16){
+   int wx=s.left+x,wy=s.top+y;if(wx<0||wx>=4096||wy<0||wy>=768)return false;
+   unsigned cell=(wy>>4)*256+(wx>>4);++total;if(s.map[cell]==sml2_color::boss_geometry_original[cell])++hit;
+  }
+  return total&&hit*100>=total*95;
+ }
+ void project_boss_map(){
+  bool changed=false;
+  for(unsigned cell=0;cell<2048;++cell){
+   auto source=s.vram[0x1800+cell],paint=source;
+   if(cell<1024){
+    int dx=(int(cell&31)-int(s.scx>>3)+38)%32-6;
+    int dy=(int(cell>>5)-int(s.scy>>3)+39)%32-7;
+    int wx=(s.left&~7)+dx*8,wy=(s.top&~7)+dy*8;
+    if(wx>=0&&wx<4096&&wy>=0&&wy<768){
+     auto expected=tile(wx,wy);unsigned a=0x1000+int8_t(source)*16,b=0x1000+int8_t(expected)*16;
+     if(source==expected||std::memcmp(s.vram+a,s.vram+b,16)==0)paint=color_tile(wx,wy,source);
+    }
+   }
+   changed|=s.boss_color_map[cell]!=paint;s.boss_original_map[cell]=source;s.boss_color_map[cell]=paint;
+  }
+  if(changed)for(auto& surface:fixed_surface)surface.invalidate();
  }
  void own(Sprite sp){if(s.owner_build_count<max_sprites)s.owner_build[s.owner_build_count++]=sp;}
  void presentation(unsigned table,unsigned frame,int ox,int oy,int flip,bool screen_space=false,unsigned palette_offset=0,unsigned priority=0) {
@@ -245,6 +288,37 @@ struct Sml2NativeMods::Impl {
   std::memcpy(s.vram,c.vram,sizeof s.vram);std::memcpy(s.oam,c.oam,sizeof s.oam);
   for(int i=0;i<4;i++){s.bg[i]=c.ppu->bg_rgb[(c.ppu->bgp>>(i*2))&3];s.obj[i]=c.ppu->obj_rgb[(c.ppu->obp0>>(i*2))&3];s.obj[4+i]=c.ppu->obj_rgb[4+((c.ppu->obp1>>(i*2))&3)];}
   int mode=source_mode<0?peek(c,0xff9b):source_mode;bool field=mode==4||mode==8||mode==9;
+  bool boss_field=false;
+  if(colorization)for(unsigned scene=0;scene<sml2_color::fixed_count;++scene)
+   if(sml2_color::fixed_modes[scene]==mode&&sml2_color::fixed_bosses[scene]&&sml2_color::fixed_stages[scene]==s.stage&&sml2_color::fixed_bosses[scene]==peek(c,0xafc0)+1)boss_field=true;
+  s.valid=(field||(mode==19&&s.stage==24&&peek(c,0xa2dd)==0&&peek(c,0xafc0)==8))&&c.ram_bank==0&&c.eram_size>=0x2000&&
+   s.lcdc==0xe3&&s.wy==136&&(s.wx==7||(colorization&&s.wx==80))&&s.cam_x>=80&&s.cam_x<4096&&s.cam_y>=72&&s.cam_y<768;
+  if(s.valid){
+   std::memcpy(s.map,c.eram+0x1000,0x1000);std::memcpy(s.map+0x1000,c.wram,0x2000);
+   for(unsigned i=0;i<sizeof s.blockdef;i++)s.blockdef[i]=peek(c,0xa600+i);
+   for(unsigned i=0;i<sizeof s.box;i++)s.box[i]=peek(c,0xa960+i);
+   // Original boss entry deliberately sets A28B's high flags. Its own
+   // block definitions and live map, rather than that ordinary-field flag,
+   // qualify the boss geometry below.
+   if(peek(c,0xa28b)&0xf0){int boss=sml2_color::boss_index(s.stage);if(!boss_field||boss<0||std::memcmp(s.blockdef,sml2_color::boss_blocks_original+boss*512,512))s.valid=0;}
+   if(s.wx!=7){int boss=sml2_color::boss_index(s.stage);if(boss<0||std::memcmp(s.blockdef,sml2_color::boss_blocks_original+boss*512,512))s.valid=0;}
+   int total=0,hit=0;
+   // A tile-aligned160px strip uses20 columns. Its21st tile is visible
+   // only with fine scroll; probing it at world4096 falsely drops Fit.
+   int columns=20+((s.scx&7)!=0);
+   for(int y=0;y<17;y++)for(int x=0;x<columns;x++){
+    int wx=s.left+x*8,wy=s.top+y*8;if(wx<0||wy<0||wx>=4096||wy>=768){s.valid=0;continue;}
+    auto id=s.map[(wy>>4)*256+(wx>>4)];if(id>127){s.valid=0;continue;}
+    auto t=tile(wx,wy),hw=s.vram[0x1800+((c.ppu->scy+y*8)&255)/8*32+((c.ppu->scx+x*8)&255)/8];
+    ++total;if(t==hw)++hit;
+    else { // Direct writers may use a different tile with identical pixels.
+     int a=0x1000+int8_t(t)*16,b=0x1000+int8_t(hw)*16;
+     if(std::memcmp(s.vram+a,s.vram+b,16)==0)++hit;
+    }
+   }
+   if(!total||hit*100<total*95)s.valid=0;
+   bounds();
+  }
   s.color_scene=colorization&&s.stage<sml2_color::stage_count&&s.power<=3&&(s.power!=3||sml2_color::fire_available)&&field&&!(peek(c,0xa28b)&0xf0)&&(s.lcdc&0x80);
   s.fixed_scene=0;
   // Native mode25 starts title cleanup before the title framebuffer changes.
@@ -254,6 +328,7 @@ struct Sml2NativeMods::Impl {
    if(sml2_color::fixed_phases[scene]>=0&&ending_source_phase(peek(c,0xa2dd))!=sml2_color::fixed_phases[scene])continue;
    if(sml2_color::fixed_bosses[scene]&&(s.stage!=sml2_color::fixed_stages[scene]||s.power>3||peek(c,0xafc0)+1!=sml2_color::fixed_bosses[scene]))continue;
    if(sml2_color::fixed_submodes[scene]>=0&&peek(c,0xa68b)!=sml2_color::fixed_submodes[scene])continue;
+   if(sml2_color::fixed_bosses[scene]){if(!boss_geometry_matches())continue;s.fixed_scene=uint8_t(scene+1);s.color_scene=1;break;}
    bool paid=paid_course(scene)>=0;if(paid&&!paid_background(scene))continue;
    if(scene==2){
     if(peek(c,0xa68b)||c.ram_bank||c.eram_size<0x2000)continue;
@@ -268,11 +343,12 @@ struct Sml2NativeMods::Impl {
    int rows=sml2_color::fixed_phases[scene]>=18?12:18;
    int hit=0;for(int y=0;y<rows;y++)for(int x=0;x<20;x++){
     unsigned cell=((s.lcdc&8)?1024:0)+((s.scy+y*8)&255)/8*32+((s.scx+x*8)&255)/8;
-    auto expected=scene==2?s.map[(((s.map_y+y*8)&511)/8)*64+((s.map_x+x*8)&511)/8]:paid&&paid_panel_cell(cell)?s.vram[0x1800+cell]:sml2_color::fixed_old_map[scene*2048+cell];
-    if(s.vram[0x1800+cell]==expected)++hit;
+    auto source=s.vram[0x1800+cell];
+    if(scene==2?source==s.map[(((s.map_y+y*8)&511)/8)*64+((s.map_x+x*8)&511)/8]:paid&&paid_panel_cell(cell)?true:fixed_matches(scene,cell,source))++hit;
    }
    if(hit*100>=rows*20*95){s.fixed_scene=uint8_t(scene+1);s.color_scene=1;break;}
   }
+  if(boss_scene())project_boss_map();
   if(s.fixed_scene==1)s.title_to_file=1;
   else if(mode!=1&&mode!=25&&mode!=26)s.title_to_file=0;
   if(s.color_scene)for(unsigned i=0;i<32;i++){
@@ -297,29 +373,6 @@ struct Sml2NativeMods::Impl {
    pose.alive=uint8_t(pose.valid&&pose.stage==s.stage&&peek(c,at+5)==pose.kind&&((peek(c,at+6)<<8)|peek(c,at+7))==pose.origin);
    if(pose.alive){pose.x=(peek(c,at)<<8)|peek(c,at+1);pose.y=(peek(c,at+3)<<8)|peek(c,at+4);}
   }
-  s.valid=field&&c.ram_bank==0&&c.eram_size>=0x2000&&!(peek(c,0xa28b)&0xf0)&&
-   s.lcdc==0xe3&&s.wy==136&&s.wx==7&&s.cam_x>=80&&s.cam_x<4096&&s.cam_y>=72&&s.cam_y<768;
-  if(s.valid){
-   std::memcpy(s.map,c.eram+0x1000,0x1000);std::memcpy(s.map+0x1000,c.wram,0x2000);
-   for(unsigned i=0;i<sizeof s.blockdef;i++)s.blockdef[i]=peek(c,0xa600+i);
-   for(unsigned i=0;i<sizeof s.box;i++)s.box[i]=peek(c,0xa960+i);
-   int total=0,hit=0;
-   // A tile-aligned160px strip uses20 columns. Its21st tile is visible
-   // only with fine scroll; probing it at world4096 falsely drops Fit.
-   int columns=20+((s.scx&7)!=0);
-   for(int y=0;y<17;y++)for(int x=0;x<columns;x++){
-    int wx=s.left+x*8,wy=s.top+y*8;if(wx<0||wy<0||wx>=4096||wy>=768){s.valid=0;continue;}
-    auto id=s.map[(wy>>4)*256+(wx>>4)];if(id>127){s.valid=0;continue;}
-    auto t=tile(wx,wy),hw=s.vram[0x1800+((c.ppu->scy+y*8)&255)/8*32+((c.ppu->scx+x*8)&255)/8];
-    ++total;if(t==hw)++hit;
-    else { // Direct writers may use a different tile with identical pixels.
-     int a=0x1000+int8_t(t)*16,b=0x1000+int8_t(hw)*16;
-     if(std::memcmp(s.vram+a,s.vram+b,16)==0)++hit;
-    }
-   }
-   if(!total||hit*100<total*95)s.valid=0;
-   bounds();
-  }
   if(!s.valid||!s.previous_valid||std::abs(s.cam_x-s.previous_camera)>8){s.scan_valid[0]=s.scan_valid[1]=0;s.scan_frame[0]=s.scan_frame[1]=-1;}
   s.previous_valid=s.valid;s.previous_camera=s.cam_x;
   if(!s.valid&&!s.color_scene){s.count=0;s.owner_count=0;}
@@ -332,7 +385,7 @@ struct Sml2NativeMods::Impl {
    if(a==0x88e0&&c.instruction_pc==0x67eb&&c.pc==0x67ec&&rom(c,0x67eb,15)==0x2a&&c.rom_size>=0x35800){
     bool original=true,continuing=s.animation_ready;for(unsigned i=0;i<8;i++){if(std::memcmp(c.vram+animation_address[i],c.rom+0x34000+animation_address[i],16)!=0)original=false;if(std::memcmp(c.vram+animation_address[i],s.animation_source+i*16,16)!=0)continuing=false;}
     s.animation_ready=original||continuing;
-    if(original){for(unsigned i=0;i<8;i++)std::copy_n(c.rom+0x34000+animation_address[i],16,s.animation_source+i*16);std::copy_n(sml2_color::world_animation_color,128,s.animation_color);}
+    if(original){for(unsigned i=0;i<8;i++)std::copy_n(c.rom+0x34000+animation_address[i],16,s.animation_source+i*16);std::copy_n(sml2_color::world_animation_color.data(),128,s.animation_color);}
    }
    if(s.animation_ready&&a>=0xa710&&a<0xa780&&(a&0x10)&&c.pc==c.instruction_pc+1){
     constexpr unsigned right[]={0x6876,0x6896,0x68b6,0x68d6,0x68f8,0x6918},left[]={0x6939,0x6959,0x6979,0x6999,0x69bb,0x69db};
@@ -347,7 +400,7 @@ struct Sml2NativeMods::Impl {
   // Fire collision must instead read that actor's live world position.
   // Keep the original compare/vulnerability/defeat path, and exclude only
   // modulo-256 false hits that the extended projectile range makes possible.
-  unsigned off=(a&31),site=off==18?0x300e:off==9?0x302e:off==10?0x3033:0;
+  unsigned off=(a&31),site=off==18?0x300b:off==9?0x302b:off==10?0x3030:0;
   if(s.valid&&width>160&&a>=0xad00&&a<0xaf00&&site&&c.instruction_pc==site&&c.pc==site+1&&
      c.rom_size>site&&c.rom[site]==(off==9?0x2a:0x7e)&&s.fireball_slot&&peek(c,s.fireball_slot)&&
      peek(c,s.fireball_slot+3)==peek(c,0xa25f)&&peek(c,s.fireball_slot+1)==peek(c,0xa25d)&&peek(c,s.fireball_slot+5)==peek(c,0xa212)){
@@ -363,11 +416,11 @@ struct Sml2NativeMods::Impl {
    bool wrapped=uint8_t(px-x0)<uint8_t(x1-x0)&&uint8_t(py-y0)<uint8_t(y1-y0);
    if(wrapped&&!full)return 0;
   }
-  // UE v1.2 ROM0:3281 `cp $c0`, horizontal boundary only. Reconstruct
+  // UE v1.0 ROM0:327E `cp $c0`, horizontal boundary only. Reconstruct
   // its A from the exact scratch/camera operands. The next JR consumes Z;
   // A is reloaded immediately afterwards, so the compare carry is dead.
-  if(a==0x3282&&c.instruction_pc==0x3281&&c.pc==0x3283&&value==0xc0&&
-     c.rom_size>0x3282&&c.rom[0x3281]==0xfe&&c.rom[0x3282]==0xc0&&
+  if(a==0x327f&&c.instruction_pc==0x327e&&c.pc==0x3280&&value==0xc0&&
+     c.rom_size>0x327f&&c.rom[0x327e]==0xfe&&c.rom[0x327f]==0xc0&&
      (c.hl==0xa885||c.hl==0xa895)&&peek(c,c.hl-5)){
    s.fireball_slot=c.hl-5;
    int x=word(c,c.hl-2),rel=x-word(c,0xffca)+80;
@@ -488,9 +541,14 @@ struct Sml2NativeMods::Impl {
   if(s.fixed_scene&&sml2_color::fixed_submodes[s.fixed_scene-1]==7)return y<15?s.cloud_scroll[0]:y<23?s.cloud_scroll[1]:y<31?s.cloud_scroll[2]:0;
   return finale_scene()?s.raster[y].scx:s.scx;
  }
+ uint8_t fixed_attribute(unsigned cell,bool hud)const {
+  // Boss rooms retain the live stage HUD. Its palette/bank comes from
+  // the same authored column table as ordinary gameplay, not the room BG.
+  return hud&&boss_scene()?sml2_color::hud_attributes[s.stage*32+(cell&31)]:sml2_color::fixed_attributes[(s.fixed_scene-1)*2048+cell];
+ }
  static IndexedTileSurface::Tile fixed_surface_tile(const void* context,unsigned cell,uint8_t source,unsigned address){
   auto& view=*static_cast<const SurfaceContext*>(context);auto& self=*view.owner;auto& s=self.s;unsigned scene=s.fixed_scene-1,at=scene*2048+cell;
-  auto attr=sml2_color::fixed_attributes[at],paint=fixed_paint(scene,cell,source);
+  auto attr=self.fixed_attribute(cell,view.hud),paint=self.fixed_paint(scene,cell,source);
   auto original=sml2_color::fixed_original(scene,address);const uint8_t* pattern=nullptr;
   if(view.hud||(original&&std::memcmp(original,s.vram+address,16)==0)){
    unsigned target=view.unsigned_tiles?unsigned(paint)*16:unsigned(0x1000+int8_t(paint)*16);
@@ -518,7 +576,7 @@ struct Sml2NativeMods::Impl {
  void emit_fixed_span(unsigned style,unsigned lcdc,unsigned cell,unsigned px,unsigned py,int x,int y,unsigned count){
   std::array<uint8_t,8> direct;
   auto indices=fixed_surface[style].span(cell,px,py,count,direct);
-  unsigned attr=sml2_color::fixed_attributes[(s.fixed_scene-1)*2048+cell],priority=((lcdc&1)&&(attr&0x80))?0x80:0;
+  unsigned attr=fixed_attribute(cell,style>=2),priority=((lcdc&1)&&(attr&0x80))?0x80:0;
   auto* rgb=pixels.data()+y*width+x;auto* coverage=opaque.data()+y*width+x;
   for(unsigned i=0;i<count;i++){auto index=indices[i],color=uint8_t(index&3);rgb[i]=s.bg[index];coverage[i]=uint8_t(color|(color?priority:0));}
  }
@@ -633,7 +691,7 @@ struct Sml2NativeMods::Impl {
     uint8_t t;
     if(hardware)t=s.vram[((lcdc&8)?0x1c00:0x1800)+((scroll_y+y)&255)/8*32+((screen_x&255)/8)];else t=tile(wx,wy);
     auto paint=t;
-    if(s.color_scene&&!s.fixed_scene){auto expected=tile(wx,wy);int a=0x1000+int8_t(t)*16,b=0x1000+int8_t(expected)*16;
+    if(s.color_scene&&(!s.fixed_scene||boss_scene())){auto expected=tile(wx,wy);int a=0x1000+int8_t(t)*16,b=0x1000+int8_t(expected)*16;
      // Keep actual hardware writers authoritative when they diverge from the
      // live block map; replace only the corresponding DX block presentation.
      if(!hardware||t==expected||std::memcmp(s.vram+a,s.vram+b,16)==0)paint=color_tile(wx,wy,t);
@@ -643,7 +701,7 @@ struct Sml2NativeMods::Impl {
      unsigned at=(s.fixed_scene-1)*2048+cell;attr=sml2_color::fixed_attributes[at];
      if(s.fixed_scene==3){unsigned world=((s.map_y+y)&511)/8*64+((s.map_x+wx-s.left)&511)/8;
       if(t==s.map[world]&&t==sml2_color::world_old_map[world])paint=sml2_color::world_color_map[world];attr=sml2_color::world_attributes[paint];
-     }else paint=fixed_paint(s.fixed_scene-1,cell,t);
+     }else if(!boss_scene()||hardware)paint=fixed_paint(s.fixed_scene-1,cell,t);
     }
     uint8_t color=0;pixels[y*width+x]=background_pixel(paint,t,hardware?screen_x&7:wx&7,hardware?(scroll_y+y)&7:wy&7,attr&7,color,false,attr,int(lcdc));opaque[y*width+x]=color;
     if(s.fixed_scene&&(lcdc&1)&&(attr&0x80)&&color)opaque[y*width+x]|=0x80;
@@ -695,7 +753,7 @@ struct Sml2NativeMods::Impl {
       int screen_x=x-offset;if(!out.expanded&&(screen_x<origin||screen_x>=160))continue;
       int src=out.expanded&&s.wy==136&&s.wx==7?(x<120?x:x>=width-40?160-(width-x):32+(x&7)):screen_x-origin;
       if(src<0)continue;unsigned cell=detail::sml2_window_address(map,src,y-window_y);auto t=s.vram[cell],paint=t;uint8_t color=0,attr;
-      if(s.fixed_scene){unsigned at=(s.fixed_scene-1)*2048+cell-0x1800;attr=sml2_color::fixed_attributes[at];if(t==sml2_color::fixed_old_map[at])paint=sml2_color::fixed_color_map[at];}
+      if(s.fixed_scene){unsigned at=(s.fixed_scene-1)*2048+cell-0x1800;attr=fixed_attribute(cell-0x1800,true);if(t==sml2_color::fixed_old_map[at])paint=sml2_color::fixed_color_map[at];}
       else attr=sml2_color::hud_attributes[s.stage*32+((src>>3)&31)];
       pixels[y*width+x]=background_pixel(paint,t,src&7,(y-window_y)&7,attr&7,color,true,attr,int(lcdc));
       if(s.fixed_scene)opaque[y*width+x]=color|(((lcdc&1)&&(attr&0x80)&&color)?0x80:0);
@@ -785,11 +843,11 @@ void Sml2NativeMods::viewport(unsigned width,unsigned height){int64_t v=impl_->r
 ModView Sml2NativeMods::render(ModContext& c,std::span<const uint32_t> native){return impl_->render(c,native);}
 std::vector<uint8_t> Sml2NativeMods::snapshot()const {
  static_assert(std::is_trivially_copyable_v<Impl::State>);std::vector<uint8_t> bytes(80+sizeof(Impl::State));
- uint32_t h[]={11,uint32_t(impl_->requested),uint32_t(impl_->width),uint32_t(impl_->colorization)};std::memcpy(bytes.data(),h,16);if(impl_->colorization)std::memcpy(bytes.data()+16,sml2_color::data_identity.data(),64);else std::memset(bytes.data()+16,'0',64);std::memcpy(bytes.data()+80,&impl_->s,sizeof impl_->s);return bytes;
+ uint32_t h[]={12,uint32_t(impl_->requested),uint32_t(impl_->width),uint32_t(impl_->colorization)};std::memcpy(bytes.data(),h,16);if(impl_->colorization)std::memcpy(bytes.data()+16,sml2_color::data_identity.data(),64);else std::memset(bytes.data()+16,'0',64);std::memcpy(bytes.data()+80,&impl_->s,sizeof impl_->s);return bytes;
 }
 void Sml2NativeMods::restore(std::span<const uint8_t> bytes) {
  if(bytes.size()!=80+sizeof(Impl::State))throw std::runtime_error("invalid SML2 native state size");
- uint32_t h[4];std::memcpy(h,bytes.data(),16);if(h[0]!=11||int32_t(h[1])!=impl_->requested||h[2]<160||h[2]>4096||h[3]!=unsigned(impl_->colorization))throw std::runtime_error("SML2 native state profile mismatch");
+ uint32_t h[4];std::memcpy(h,bytes.data(),16);if(h[0]!=12||int32_t(h[1])!=impl_->requested||h[2]<160||h[2]>4096||h[3]!=unsigned(impl_->colorization))throw std::runtime_error("SML2 native state profile mismatch");
  auto asset=std::string_view(reinterpret_cast<const char*>(bytes.data()+16),64);
  if((impl_->colorization&&asset!=sml2_color::data_identity)||(!impl_->colorization&&asset.find_first_not_of('0')!=std::string_view::npos))throw std::runtime_error("SML2 snapshot presentation assets mismatch");
  Impl::State s{};std::memcpy(&s,bytes.data()+80,sizeof s);

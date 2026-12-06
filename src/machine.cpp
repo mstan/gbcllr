@@ -596,7 +596,9 @@ template<bool SingleInstruction> void Machine::execute_until(uint64_t deadline) 
                     {impl_->gb.ram,impl_->gb.ram_size},{impl_->gb.hram,sizeof impl_->gb.hram});
             }
         }
-        unsigned cycles=GB_run(&impl_->gb);
+        unsigned cycles=0;
+        try {cycles=GB_run(&impl_->gb);}
+        catch(...) {GB_clear_running_thread(&impl_->gb);throw;}
         if(impl_->gb.llr_native_uncovered&&!impl_->reported_interpreter_miss) {
             char message[160];std::snprintf(message,sizeof message,
                 "Generated entry miss: PC=%04x opcode=%02x physical=%08x",

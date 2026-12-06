@@ -3,6 +3,7 @@
 #include "native_mods.hpp"
 #include "megaman_titles.hpp"
 #include <gbcllr/title.hpp>
+#include "native_data.hpp"
 #include <recomp_persistence/atomic_file.h>
 #include <SDL.h>
 #include <algorithm>
@@ -137,6 +138,12 @@ void DesktopConfig::load() {
         std::istringstream in(line);std::string key;int n;
         if(!(in>>key))continue;
         if(key=="rom")in>>std::quoted(rom);
+        else if(key=="content_image"){
+            std::string id,path;if(in>>id>>std::quoted(path)){
+                content_images[id]=path;
+                try{gbcllr::add_native_data_source(std::filesystem::u8path(path),id);}catch(const std::exception&){} // The picker can repair a moved source.
+            }
+        }
         else if(key=="boot")in>>std::quoted(boot);
         else if(key=="sgb_boot")in>>std::quoted(sgb_boot);
         else if(key=="link_rom")in>>std::quoted(link_rom);
@@ -220,6 +227,7 @@ void DesktopConfig::persist() const {
        <<"\npresentation_border "<<presentation.border<<"\npresentation_fps "<<presentation.fps<<'\n';
     out<<"link_rom "<<std::quoted(link_rom)<<"\nlink_boot "<<std::quoted(link_boot)
        <<"\nlink_save "<<std::quoted(link_save)<<"\nlink_state "<<std::quoted(link_state)<<'\n';
+    for(const auto& [id,path]:content_images)out<<"content_image "<<id<<' '<<std::quoted(path)<<'\n';
     auto bindings=[&](const char* name,const auto& values){out<<name;for(auto v:values)out<<' '<<v;out<<'\n';};
     bindings("keys",keys);bindings("pads",pads);bindings("shortcut_keys",shortcut_keys);bindings("shortcut_pads",shortcut_pads);
     bindings("alternate_keys",alternate_keys);bindings("alternate_pads",alternate_pads);
@@ -245,10 +253,13 @@ void desktop_import_legacy_save(DesktopConfig& c,gbcllr::Machine& machine,
     if(!title||title->legacy_save.empty()||(c.save_override&&!c.save_override->empty()))return;
     const auto ram_size=machine.cartridge_ram().size();
     if(!ram_size||machine.battery().empty())return;
-    const auto target=c.profile/"native.sav";
+    const auto ordinary=c.profile/"native.sav";
+    const bool extended=save==c.profile/"extended-native.sav"&&!title->legacy_extended_save.empty();
+    const bool dx=save==c.profile/"dx-native.sav"&&!title->legacy_dx_save.empty();
+    const auto target=(extended||dx)?save:ordinary;
     // The old-save scan runs at most once per profile (each cartridge identity
     // has its own), so a later Clear starts fresh instead of adopting again.
-    const auto adopted=c.profile/"legacy-save-adopted";
+    const auto adopted=c.profile/(extended?"legacy-extended-save-adopted":dx?"legacy-dx-save-adopted":"legacy-save-adopted");
     std::error_code error;
     // The shared creation transaction stages, synchronizes and publishes a
     // complete file in the profile without replacing any existing target.
@@ -291,7 +302,10 @@ void desktop_import_legacy_save(DesktopConfig& c,gbcllr::Machine& machine,
             unsigned ch=image[0x134+i];if(ch<32||ch>126)break;header+=char(ch);
         }
         if(header.empty())header="UNKNOWN_GAME";
-        const std::array names{std::filesystem::path(std::string(title->legacy_save)+".sav"),std::filesystem::path(header+".sav")};
+        std::vector<std::filesystem::path> names;
+        if(extended)names.emplace_back(std::string(title->legacy_extended_save)+".sav");
+        if(dx)names.emplace_back(std::string(title->legacy_dx_save)+".sav");
+        names.emplace_back(std::string(title->legacy_save)+".sav");names.emplace_back(header+".sav");
         bool found=false;
         for(const auto& folders:tiers) {
             // Preserve old save-id/header-title priority. For the same name
@@ -308,6 +322,8 @@ void desktop_import_legacy_save(DesktopConfig& c,gbcllr::Machine& machine,
                 std::sort(candidates.rbegin(),candidates.rend());
                 for(const auto& candidate:candidates)try {
                     auto bytes=gbcllr::read_file(candidate.second);std::string why;
+                    if(extended&&candidate.second.filename()==std::filesystem::path(std::string(title->legacy_extended_save)+".sav"))
+                        bytes=gbcllr::prepare_legacy_battery(machine.rom_identity(),bytes,image);
                     if(bytes.size()!=ram_size||!machine.load_battery(bytes,why))continue;
                     std::filesystem::create_directories(c.profile,error);
                     if(!error&&create(target,bytes))
@@ -330,12 +346,12 @@ void desktop_import_legacy_save(DesktopConfig& c,gbcllr::Machine& machine,
         std::error_code ignored;std::filesystem::create_directories(c.profile,ignored);
         create(adopted,{});
     }catch(const std::exception&){} // A missing marker only repeats the scan.
-    // Extended selection precedes machine creation. Seed its separate progress
+    // Content selection precedes machine creation. Seed its separate progress
     // from the ordinary save, using the same nonthrowing atomic creation path.
     error.clear();
-    if(save==c.profile/"extended-native.sav"&&!std::filesystem::exists(save,error)&&!error&&
-       std::filesystem::exists(target,error)&&!error)try {
-        create(save,gbcllr::read_file(target));
+    if((save==c.profile/"extended-native.sav"||dx)&&!std::filesystem::exists(save,error)&&!error&&
+       std::filesystem::exists(ordinary,error)&&!error)try {
+        create(save,gbcllr::read_file(ordinary));
     }catch(const std::exception&){} // Ordinary progress remains intact.
 }
 namespace {
@@ -361,9 +377,10 @@ void bind_package(DesktopConfig& c,const std::string& identity) {
     c.bundled_package=declared_title&&!declared_title->mod_package.empty()
         ?assets/declared_title->mod_package:std::filesystem::path{};
     c.package.reset();c.dx_package.reset();
-    if(megaman) {
+    if((declared_title&&!declared_title->dx_mod_package.empty())||megaman) {
         auto dx_path=c.package_profile/"native-dx-package.gbmod";
-        if(!std::filesystem::exists(dx_path))dx_path=assets/("assets/mods/"+std::string(megaman->key)+"-dx.gbmod");
+        if(!std::filesystem::exists(dx_path))dx_path=declared_title&&!declared_title->dx_mod_package.empty()
+            ?assets/declared_title->dx_mod_package:assets/("assets/mods/"+std::string(megaman->key)+"-dx.gbmod");
         if(std::filesystem::exists(dx_path))c.dx_package=gbcllr::read_mod_package(dx_path,identity);
     }
     auto installed=c.package_profile/"native-package.gbmod";
@@ -402,9 +419,10 @@ std::vector<gbcllr::NativeFeature> selected_features(const DesktopConfig& c) {
     }
     const bool gen2=f.plugin=="gbcllr.gen2.adaptive-view";
     const bool extended=f.plugin=="gbcllr.gen1.extended";
+    const bool sml2=f.plugin=="gbcllr.sml2.adaptive-view";
     const bool xtreme2=f.plugin=="gbcllr.xtreme2.adaptive-view"||f.plugin=="gbcllr.xtreme2.coop";
     if(c.sgb_requested&&gen2)return {}; // Preserve the Color-session choice; DMG adapter is unqualified.
-    if(!c.adaptive&&!(gen2&&c.gift_enabled)&&!(extended&&c.extended_content)&&!(xtreme2&&(c.weapon_cycle||c.smooth_gameplay||c.coop_enabled)))return {};
+    if(!c.adaptive&&!(gen2&&c.gift_enabled)&&!(extended&&c.extended_content)&&!(sml2&&c.colorization)&&!(xtreme2&&(c.weapon_cycle||c.smooth_gameplay||c.coop_enabled)))return {};
     f.weapon_cycle=xtreme2&&c.weapon_cycle;f.smooth_gameplay=xtreme2&&c.smooth_gameplay;
     if(xtreme2){f.plugin=c.coop_enabled?"gbcllr.xtreme2.coop":"gbcllr.xtreme2.adaptive-view";f.player1_character=c.coop_enabled?c.coop_first:0;}
     f.view_width=c.adaptive?c.view_width:160;
@@ -417,6 +435,11 @@ std::vector<gbcllr::NativeFeature> selected_features(const DesktopConfig& c) {
     if(f.plugin=="gbcllr.sml2.adaptive-view")f.colorization=c.colorization;
     if(gen2)f.gift=c.gift_enabled?uint32_t(c.gift_choice):0;
     return {f};
+}
+bool dx_save_selected(const DesktopConfig& c,bool supported) {
+    if(!supported)return false;
+    const auto features=selected_features(c);
+    return std::any_of(features.begin(),features.end(),[](const auto& feature){return feature.colorization;});
 }
 }
 void desktop_stage_cartridge(DesktopConfig& c,const std::filesystem::path& path) {
@@ -436,6 +459,7 @@ void desktop_stage_cartridge(DesktopConfig& c,const std::filesystem::path& path)
         c.package_profile=std::move(selected.package_profile);
     }
     c.sgb_supported=image.size()>0x146&&image[0x146]==3;
+    gbcllr::prepare_native_data(path,c.package_profile);
     c.rom=std::filesystem::absolute(path).string();
 }
 gbcllr::Model desktop_boot_model(const DesktopBootContext& context,std::string_view identity,
@@ -490,7 +514,8 @@ const char* native_save_path(void* ctx,const char* rom) {
            c.native_save_lookup->size!=size||c.native_save_lookup->modified!=modified) {
             auto selected=c;desktop_stage_cartridge(selected,image);
             c.native_save_lookup=DesktopSaveLookup{image,selected.package_profile,size,modified,
-                selected.package_identity,selected.package&&selected.package->feature.plugin=="gbcllr.gen1.extended"};
+                selected.package_identity,selected.package&&selected.package->feature.plugin=="gbcllr.gen1.extended",
+                gbcllr::title_variant(selected.package_identity)&&!gbcllr::title_variant(selected.package_identity)->legacy_dx_save.empty()};
         }
         const auto& lookup=*c.native_save_lookup;
         auto target=lookup.profile/"native.sav";
@@ -498,6 +523,7 @@ const char* native_save_path(void* ctx,const char* rom) {
             c.package&&c.package->feature.plugin=="gbcllr.gen1.extended":lookup.extended;
         if(c.save_override&&!c.save_override->empty())target=std::filesystem::absolute(*c.save_override);
         else if(extended_save_selected(c,extended))target=lookup.profile/"extended-native.sav";
+        else if(dx_save_selected(c,lookup.dx))target=lookup.profile/"dx-native.sav";
         if(c.native_save_cache!=target.string()) {
             c.native_save_cache=target.string();
         }
@@ -575,6 +601,7 @@ bool desktop_prepare(DesktopConfig& c,std::filesystem::path& rom,std::filesystem
     bind_package(c,identity);
     const auto* declared_title=gbcllr::title_variant(identity);
     if(!rom.empty())c.rom=std::filesystem::absolute(rom).string();
+    if(!c.rom.empty()&&std::filesystem::is_regular_file(c.rom))gbcllr::prepare_native_data(c.rom,c.package_profile);
     if(!boot.empty()){if(options.sgb_service)c.sgb_boot=std::filesystem::absolute(boot).string();else c.boot=std::filesystem::absolute(boot).string();}
     DesktopBootContext boot_context{c,c.original_explicit_model};
     {
@@ -629,6 +656,7 @@ bool desktop_prepare(DesktopConfig& c,std::filesystem::path& rom,std::filesystem
         RecompLauncherCGameInfo gi{};launcher_profile_apply(options.model==gbcllr::Model::cgb?"gbc":"gb",&gi);
         c.presentation_filter_selected=false;
         auto mod_provider=desktop_mod_provider(c);gi.mods=&mod_provider;
+        DesktopSourcePickers source_pickers(c,mod_provider);
         gi.name=title.c_str();gi.has_screen_kind=0;gi.has_bios=1;
         if(declared_title)gi.boxart_path=declared_title->boxart.data();
 #if GBCLLR_HLE_ONLY
@@ -729,6 +757,10 @@ bool desktop_prepare(DesktopConfig& c,std::filesystem::path& rom,std::filesystem
         if(!std::filesystem::exists(extended_save)&&std::filesystem::exists(save))
             std::filesystem::copy_file(save,extended_save,std::filesystem::copy_options::skip_existing);
         save=std::move(extended_save);
+    }
+    if(!explicit_save) {
+        const auto* title=gbcllr::title_variant(identity);
+        if(dx_save_selected(c,title&&!title->legacy_dx_save.empty()))save=c.profile/"dx-native.sav";
     }
     if(auto selected=selected_features(c);!selected.empty()) {
         const bool gen2=selected.front().plugin=="gbcllr.gen2.adaptive-view";

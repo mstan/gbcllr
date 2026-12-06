@@ -4,6 +4,7 @@
 #include <array>
 #include <optional>
 #include <memory>
+#include <map>
 struct DesktopNetStart;
 struct DesktopNetLobby;
 struct DesktopSaveLookup {
@@ -11,7 +12,7 @@ struct DesktopSaveLookup {
     uintmax_t size=0;
     std::filesystem::file_time_type modified;
     std::string identity;
-    bool extended=false;
+    bool extended=false,dx=false;
 };
 
 struct DesktopConfig {
@@ -27,6 +28,7 @@ struct DesktopConfig {
     bool presentation_filter_selected=false; // Current launcher transaction only.
     uint32_t gamepad_instance=0;
     std::string gamepad_guid,rom,boot;
+    std::map<std::string,std::string> content_images; // Source ID -> original cartridge path (UTF-8).
     int partner_source=1,partner_deadzone=15;
     uint32_t partner_instance=0;
     std::string partner_guid;

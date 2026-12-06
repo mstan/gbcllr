@@ -1,0 +1,12 @@
+gbcllr-native-package 1
+id "yellow.extended"
+version "1.0.0"
+target "8cbaa499397e4f1a679c992ea9382a2dd7942ab398b48c19829c2d9529de47bf"
+plugin "gbcllr.gen1.extended" 1
+view_width -1
+asset_input "fdcc3c8c43813cf8731fc037d2a6d191bac75439c34b24ba1c27526e6acdc8a2"
+colorization 0
+expanded_encounters 0
+default_enabled 1
+author "gbcllr contributors"
+description "Optional Gen2 species using native game data hooks."

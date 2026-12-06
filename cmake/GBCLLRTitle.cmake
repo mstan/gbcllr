@@ -22,6 +22,16 @@ function(gbcllr_stage_title target)
   if(NOT GBCLLR_TITLE_MANIFEST)
     return()
   endif()
+  if(GBCLLR_TITLE_NATIVE_DATA)
+    set(native_data_args)
+    foreach(kind IN LISTS GBCLLR_TITLE_NATIVE_DATA)
+      list(APPEND native_data_args --kind "${kind}")
+    endforeach()
+    add_custom_command(TARGET ${target} POST_BUILD
+      COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/stage_native_data.py"
+        --output "$<TARGET_FILE_DIR:${target}>/native-data" ${native_data_args}
+      VERBATIM)
+  endif()
   list(LENGTH GBCLLR_TITLE_ASSET_SOURCES asset_count)
   math(EXPR last_asset "${asset_count}-1")
   foreach(index RANGE 0 ${last_asset})
