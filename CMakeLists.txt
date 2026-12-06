@@ -653,15 +653,18 @@ if(GBCLLR_SDL)
       add_executable(desktop-boot-test tests/desktop_boot_test.cpp src/desktop_ui.cpp src/desktop_mods.cpp)
       target_include_directories(desktop-boot-test PRIVATE ${program_dir} "${RECOMP_UI_ROOT}/src")
       target_link_libraries(desktop-boot-test PRIVATE gbcllr SDL2::SDL2)
+      recomp_target_launcher_ui(desktop-boot-test CONSOLE gb) # Crystal picker registration.
       add_test(NAME desktop-boot-contract COMMAND desktop-boot-test ${CMAKE_CURRENT_SOURCE_DIR}/mods)
       add_executable(megaman-integration-test tests/megaman_integration_test.cpp src/desktop_ui.cpp src/desktop_mods.cpp)
       target_include_directories(megaman-integration-test PRIVATE ${program_dir} "${RECOMP_UI_ROOT}/src")
       target_link_libraries(megaman-integration-test PRIVATE gbcllr SDL2::SDL2)
+      recomp_target_launcher_ui(megaman-integration-test CONSOLE gb) # Crystal picker registration.
       add_test(NAME megaman-integration-contract COMMAND megaman-integration-test ${CMAKE_CURRENT_SOURCE_DIR}/mods)
       # Failed optional data preparation: stock start continues, only its mods are refused.
       add_executable(native-data-failure-test tests/native_data_failure_test.cpp src/desktop_ui.cpp src/desktop_mods.cpp)
       target_include_directories(native-data-failure-test PRIVATE ${program_dir} "${RECOMP_UI_ROOT}/src")
       target_link_libraries(native-data-failure-test PRIVATE gbcllr SDL2::SDL2)
+      recomp_target_launcher_ui(native-data-failure-test CONSOLE gb) # Crystal picker registration.
       add_test(NAME native-data-failure-contract COMMAND native-data-failure-test ${CMAKE_CURRENT_SOURCE_DIR}/mods)
       # Manual owned-cartridge check of the packaged provider and real field.
       if(GBCLLR_GEN1_EXTENDED_DATA)
