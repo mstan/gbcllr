@@ -5,14 +5,7 @@ from pathlib import Path
 import re
 import hashlib
 
-NATIVE_DATA={
-    'yellow-gen2':(('crystal_species.py','species_graphics.py'),'gen1'),
-    'mm1-dx':(('mm1_dx_data.py',),'mm1'),
-    'mm2-dx':(('mm1_dx_data.py',),'mm2'),
-    'mm3-dx':(('mm3_dx_data.py','mm5_dx_data.py'),'mm3'),
-    'mm4-dx':(('mm3_dx_data.py','mm5_dx_data.py'),'mm4'),
-    'mm5-dx':(('mm5_dx_data.py',),'mm5'),
-    'sml2-dx':(('sml2_presentation.py','mm5_dx_data.py'),'sml2')}
+from native_data_registry import KINDS as NATIVE_DATA, inputs as native_data_inputs
 
 def title_file(root,relative):
     path=(root/relative).resolve()
@@ -67,6 +60,27 @@ def load_title(path):
         if game.get('mod'):mod_file(path.parent,game['mod'])
         if not isinstance(game.get('mod_author',''),str):raise ValueError('mod_author must be a string')
         if game.get('native_data') and game['native_data'] not in NATIVE_DATA:raise ValueError('Unsupported native data provider')
+        sources=game.get('content_sources',[])
+        if not isinstance(sources,list) or len(sources)>1:raise ValueError('A native reader supports at most one source cartridge')
+        source_ids=set()
+        for source in sources:
+            if not isinstance(source,dict) or set(source)!={'id','name','sha256'}:
+                raise ValueError('content_sources requires id, name and sha256')
+            if not re.fullmatch(r'[a-z0-9][a-z0-9_.-]*',source['id']) or source['id'] in source_ids:
+                raise ValueError('Invalid or duplicate content source id')
+            if not source['name'] or not re.fullmatch(r'[0-9a-f]{64}',source['sha256']):
+                raise ValueError('Invalid source cartridge identity')
+            source_ids.add(source['id'])
+        hooks=game.get('native_hooks',{})
+        if not isinstance(hooks,dict):raise ValueError('native_hooks must name lists of bank, address and optional argument')
+        for group,sites in hooks.items():
+            if not re.fullmatch(r'[a-z0-9][a-z0-9_-]*',group) or not isinstance(sites,list) or not sites:
+                raise ValueError('Invalid native hook group')
+            for site in sites:
+                if not isinstance(site,list) or len(site) not in (2,3) or any(type(n) is not int or not 0<=n<=65535 for n in site):
+                    raise ValueError('Native hook sites require uint16 bank, address and optional argument')
+        if game.get('native_checkpoint','') not in ('','tetris','frame-picture'):
+            raise ValueError('Unsupported native checkpoint format')
         if game.get('dx_mod'):mod_file(path.parent,game['dx_mod'])
     for source in data.get('hooks',[]):title_file(path.parent,source)
     return path,data
@@ -84,25 +98,40 @@ def emit(manifest,output):
     path,data=load_title(manifest)
     output=Path(output);output.mkdir(parents=True,exist_ok=True)
     strings=lambda value:json.dumps(str(value),ensure_ascii=False)
-    variants=[];covers=[];mods=[]
+    variants=[];covers=[];mods=[];declarations=[]
     for key,game in data['games'].items():
+        sources=game.get('content_sources',[])
+        source_array='{}'
+        if sources:
+            source_array='title_sources_'+str(len(variants))
+            declarations.append('constexpr gbcllr::TitleContentSource '+source_array+'[] = {'+
+                ','.join('{'+','.join(strings(source[k]) for k in ('id','name','sha256'))+'}' for source in sources)+'};')
+        hook_groups=[]
+        for index,(group,sites) in enumerate(game.get('native_hooks',{}).items()):
+            name='title_hooks_'+str(len(variants))+'_'+str(index)
+            declarations.append('constexpr gbcllr::TitleHookSite '+name+'[] = {'+
+                ','.join('{'+','.join(str(n) for n in site)+'}' for site in sites)+'};')
+            hook_groups.append('{'+strings(group)+','+name+'}')
+        hook_array='{}'
+        if hook_groups:
+            hook_array='title_hook_groups_'+str(len(variants))
+            declarations.append('constexpr gbcllr::TitleHookGroup '+hook_array+'[] = {'+','.join(hook_groups)+'};')
         art='assets/boxart/'+key+Path(game['boxart']).suffix
         mod=game.get('mod','')
         package=('assets/mods/'+mod.removeprefix('builtin:')+'.gbmod' if mod.startswith('builtin:') else 'assets/mods/'+key+'.gbmod') if mod else ''
         kind=game.get('native_data','');revision='';dx=game.get('dx_mod','')
         dx_package=('assets/mods/'+dx.removeprefix('builtin:')+'.gbmod' if dx.startswith('builtin:') else 'assets/mods/'+key+'-dx.gbmod') if dx else ''
         if kind:
-            engine=Path(__file__).resolve().parents[1];readers,resource=NATIVE_DATA[kind]
-            sources=[engine/'tools'/name for name in ('native_data.py','prepare_native_data.py','rom_reference.py',*readers)]
-            sources+=sorted((engine/'mods/data'/resource).glob('*'))
+            engine=Path(__file__).resolve().parents[1]
+            sources=native_data_inputs(engine,kind)
             revision=hashlib.sha256(b''.join(source.read_bytes() for source in sources)).hexdigest()
-        variants.append('    {'+','.join(strings(item) for item in [key,game['title'],game['sha256'],art,package])+','+('true' if game['model']=='cgb' else 'false')+','+','.join(strings(item) for item in [game.get('legacy_save',''),game.get('mod_author',''),kind,revision,dx_package,game.get('legacy_extended_save',''),game.get('legacy_dx_save','')])+'},')
+        variants.append('    {'+','.join(strings(item) for item in [key,game['title'],game['sha256'],art,package])+','+('true' if game['model']=='cgb' else 'false')+','+','.join(strings(item) for item in [game.get('legacy_save',''),game.get('mod_author',''),kind,revision,dx_package,game.get('legacy_extended_save',''),game.get('legacy_dx_save','')])+','+source_array+','+hook_array+','+strings(game.get('native_checkpoint',''))+'},')
         covers.append((str(title_file(path.parent,game['boxart'])),art))
         if mod:mods.append((str(mod_file(path.parent,mod)),package))
         if dx:mods.append((str(mod_file(path.parent,dx)),dx_package))
     identity=data['id']
     title=data.get('name',data['games'][data['default']]['title'])
-    text=['namespace {','constexpr gbcllr::TitleVariant title_variants[] = {',*variants,'};']
+    text=['namespace {',*declarations,'constexpr gbcllr::TitleVariant title_variants[] = {',*variants,'};']
     text+=['const gbcllr::TitleDefinition compiled_title{'+','.join(strings(item) for item in [identity,title,data['default']])+',title_variants,'+('true' if data.get('legacy_preferences',False) else 'false')+'};','}']
     write_changed(output/'title_config.inc','\n'.join(text)+'\n')
     lines=['# Generated title metadata. Do not commit.']

@@ -24,12 +24,20 @@
 #endif
 
 namespace gbcllr {
-std::vector<uint8_t> prepare_legacy_battery(std::string_view cartridge,std::span<const uint8_t> bytes,std::span<const uint8_t> original){
- if(auto* title=title_variant(cartridge);title&&title->native_data=="yellow-gen2")return Gen1NativeMods::import_legacy_battery(cartridge,bytes,original);
- return {bytes.begin(),bytes.end()};
-}
 namespace {
+struct NativeDataKind {
+    std::string_view name,checksum,source_identity;
+    void (*bind)(const NativeData&);
+    std::string_view required_plugin;
+    std::vector<uint8_t> (*legacy_battery)(std::string_view,std::span<const uint8_t>,std::span<const uint8_t>);
+};
+#include "native_data_registry.inc"
+const NativeDataKind& data_kind(std::string_view name){
+    for(const auto& kind:native_data_kinds)if(kind.name==name)return kind;
+    throw std::runtime_error("Unsupported native game-data service: "+std::string(name));
+}
 std::string hex(std::span<const uint8_t> bytes){constexpr char digits[]="0123456789abcdef";std::string out;for(auto v:bytes){out+=digits[v>>4];out+=digits[v&15];}return out;}
+std::string path_text(const std::filesystem::path& path){auto text=path.u8string();return {text.begin(),text.end()};}
 uint64_t number(std::span<const uint8_t> data,size_t at,unsigned width){
     if(at>data.size()||width>data.size()-at)throw std::runtime_error("Truncated native presentation data");
     uint64_t value=0;for(unsigned i=0;i<width;++i)value|=uint64_t(data[at+i])<<(8*i);return value;
@@ -39,7 +47,6 @@ struct Loaded {std::string rom;std::shared_ptr<const NativeData> data;};
 std::map<std::string,Loaded,std::less<>> loaded;
 std::map<std::string,std::string,std::less<>> failures; // Original cartridge -> this run's preparation failure.
 std::mutex prepare_mutex;
-constexpr NativeDataSourceRequirement source_requirements[]={{"crystal-en-1.1","Pok\u00e9mon Crystal (English v1.1)","fdcc3c8c43813cf8731fc037d2a6d191bac75439c34b24ba1c27526e6acdc8a2"}};
 std::map<std::string,std::filesystem::path,std::less<>> content_sources;
 std::filesystem::path executable_root(){
 #ifdef _WIN32
@@ -62,12 +69,16 @@ void run_reader(const std::vector<std::filesystem::path>& args,const std::filesy
     PROCESS_INFORMATION process{};bool started=CreateProcessW(args.front().c_str(),command.data(),nullptr,nullptr,TRUE,CREATE_NO_WINDOW,nullptr,nullptr,&startup,&process);CloseHandle(output);
     if(!started)throw std::runtime_error("The application's game-data helper is missing or cannot start");
     CloseHandle(process.hThread);WaitForSingleObject(process.hProcess,INFINITE);DWORD code=1;GetExitCodeProcess(process.hProcess,&code);CloseHandle(process.hProcess);
-    if(code)throw std::runtime_error("Could not prepare the game's extra graphics; see "+log.string());
+    if(code)throw std::runtime_error("Could not prepare the game's extra graphics; see "+path_text(log));
 #else
     auto child=fork();if(child<0)throw std::runtime_error("Cannot start game data preparation");
-    if(!child){FILE* output=std::freopen(log.c_str(),"w",stdout);if(!output)_exit(127);dup2(fileno(output),STDERR_FILENO);std::vector<std::string> strings;for(const auto& arg:args)strings.push_back(arg.string());std::vector<char*> argv;for(auto& arg:strings)argv.push_back(arg.data());argv.push_back(nullptr);execv(argv[0],argv.data());_exit(127);}
+    if(!child){FILE* output=std::freopen(log.c_str(),"w",stdout);if(!output)_exit(127);dup2(fileno(output),STDERR_FILENO);
+        auto libraries=(args.front().parent_path().parent_path()/"lib").string()+":"+(executable_root()/"lib").string();
+        if(const char* inherited=std::getenv("LD_LIBRARY_PATH");inherited&&*inherited)libraries+=":"+std::string(inherited);
+        if(setenv("LD_LIBRARY_PATH",libraries.c_str(),1))_exit(127);
+        std::vector<std::string> strings;for(const auto& arg:args)strings.push_back(arg.string());std::vector<char*> argv;for(auto& arg:strings)argv.push_back(arg.data());argv.push_back(nullptr);execv(argv[0],argv.data());_exit(127);}
     int status=0;while(waitpid(child,&status,0)<0){if(errno!=EINTR)throw std::runtime_error("Cannot wait for game data preparation");}
-    if(!WIFEXITED(status)||WEXITSTATUS(status))throw std::runtime_error("Could not prepare the game's extra graphics; see "+log.string());
+    if(!WIFEXITED(status)||WEXITSTATUS(status))throw std::runtime_error("Could not prepare the game's extra graphics; see "+path_text(log));
 #endif
 }
 }
@@ -94,22 +105,43 @@ NativeData::NativeData(std::span<const uint8_t> input,std::string_view original)
     if(at!=body.size())throw std::runtime_error("Unexpected native presentation data suffix");
 }
 std::string_view native_data_identity(std::string_view kind){auto found=loaded.find(kind);return found==loaded.end()?std::string_view{}:found->second.data->identity();}
-std::span<const NativeDataSourceRequirement> native_data_source_requirements(std::string_view cartridge){auto title=title_variant(cartridge);return title&&title->native_data=="yellow-gen2"?std::span(source_requirements):std::span<const NativeDataSourceRequirement>{};}
+std::span<const NativeDataSourceRequirement> native_data_source_requirements(std::string_view cartridge){auto title=title_variant(cartridge);return title?title->content_sources:std::span<const NativeDataSourceRequirement>{};}
 std::string add_native_data_source(const std::filesystem::path& original,std::string_view expected_id){
     auto path=std::filesystem::absolute(original);auto identity=sha256(read_file(path));
-    for(const auto& requirement:source_requirements)if(identity==requirement.sha256&&(expected_id.empty()||expected_id==requirement.id)){
+    for(const auto& title:title_definition().variants)for(const auto& requirement:title.content_sources)if(identity==requirement.sha256&&(expected_id.empty()||expected_id==requirement.id)){
         std::lock_guard guard(prepare_mutex);content_sources.insert_or_assign(std::string(requirement.id),path);failures.clear();return std::string(requirement.id);
     }
-    throw std::runtime_error("Choose the original English v1.1 Pok\u00e9mon Crystal cartridge.");
+    throw std::runtime_error("Choose the original cartridge listed for this mod.");
 }
 void remove_native_data_source(std::string_view id){std::lock_guard guard(prepare_mutex);content_sources.erase(std::string(id));failures.clear();}
 std::string native_data_failure(std::string_view cartridge){
     std::lock_guard guard(prepare_mutex);auto found=failures.find(cartridge);return found==failures.end()?std::string{}:found->second;
 }
+std::vector<uint8_t> prepare_legacy_battery(std::string_view cartridge,std::span<const uint8_t> bytes,std::span<const uint8_t> original){
+    if(auto* title=title_variant(cartridge);title&&!title->native_data.empty())
+        if(auto import=data_kind(title->native_data).legacy_battery)return import(cartridge,bytes,original);
+    return {bytes.begin(),bytes.end()};
+}
+void require_native_data(std::string_view cartridge,std::span<const NativeFeature> features){
+    const auto* title=title_variant(cartridge);if(!title||title->native_data.empty())return;
+    const auto& kind=data_kind(title->native_data);
+    const bool needed=std::any_of(features.begin(),features.end(),[&](const auto& feature){
+        return kind.required_plugin.empty()?feature.colorization:feature.plugin==kind.required_plugin;
+    });
+    if(needed){
+        auto failure=native_data_failure(cartridge);
+        if(!failure.empty())throw std::runtime_error(failure+". Turn the mod off to play.");
+        if(native_data_identity(title->native_data).empty()){
+            if(!title->content_sources.empty())throw std::runtime_error("Choose your original "+std::string(title->content_sources.front().name)+" cartridge in Mods, then choose Play.");
+            throw std::runtime_error("This mod's extra game data is unavailable. Turn the mod off to play.");
+        }
+    }
+}
 void prepare_native_data(const std::filesystem::path& original,const std::filesystem::path& requested_cache){
     std::lock_guard guard(prepare_mutex);
     const auto identity=sha256(read_file(original));const auto* title=title_variant(identity);
     if(!title||title->native_data.empty())return;
+    const auto& kind=data_kind(title->native_data);
     auto found=loaded.find(title->native_data);if(found!=loaded.end()&&found->second.rom==identity)return;
     // A failure is logged once and kept for this run; a new content source retries.
     if(auto failed=failures.find(identity);failed!=failures.end())throw std::runtime_error(failed->second);
@@ -127,16 +159,15 @@ void prepare_native_data(const std::filesystem::path& original,const std::filesy
     const auto root=executable_root()/"native-data";
     std::string expected;
     if(!title->dx_mod_package.empty())expected=read_mod_package(executable_root()/title->dx_mod_package,identity).feature.asset_input;
-    if(title->native_data=="sml2-dx")expected=sml2_color::source_identity;
-    auto checksum=title->native_data=="yellow-gen2"?yellow_species_tables::checksum:title->native_data=="mm1-dx"?mm12_dx::checksumMm1:title->native_data=="mm2-dx"?mm12_dx::checksumMm2:
-        title->native_data=="mm3-dx"?mm34_dx::checksumMm3:title->native_data=="mm4-dx"?mm34_dx::checksumMm4:title->native_data=="sml2-dx"?sml2_color::data_identity:mm5_dx::checksum;
+    if(!kind.source_identity.empty())expected=kind.source_identity;
+    auto checksum=kind.checksum;
     auto load=[&]{auto data=std::make_shared<NativeData>(read_file(output),identity);if((!expected.empty()&&data->identity()!=expected)||data->checksum()!=checksum)throw std::runtime_error("Game presentation data identity differs");return data;};
     std::shared_ptr<const NativeData> data;
     if(std::filesystem::is_regular_file(output))try{data=load();}catch(const std::exception&){} // Rebuild only disposable derived data.
     if(!data){
         std::filesystem::path source;
-        if(title->native_data=="yellow-gen2"){
-            auto selected=content_sources.find("crystal-en-1.1");if(selected!=content_sources.end()&&std::filesystem::is_regular_file(selected->second))source=selected->second;
+        if(!title->content_sources.empty()){
+            auto selected=content_sources.find(title->content_sources.front().id);if(selected!=content_sources.end()&&std::filesystem::is_regular_file(selected->second))source=selected->second;
             if(source.empty())return; // Stock Yellow does not require optional content.
         }
 #ifdef _WIN32
@@ -150,9 +181,7 @@ void prepare_native_data(const std::filesystem::path& original,const std::filesy
         data=load();
     }
     // Each binder validates every typed bound before publishing any table.
-    if(title->native_data=="mm1-dx")mm12_dx::bindMm1(*data);else if(title->native_data=="mm2-dx")mm12_dx::bindMm2(*data);
-    else if(title->native_data=="mm3-dx")mm34_dx::bindMm3(*data);else if(title->native_data=="mm4-dx")mm34_dx::bindMm4(*data);
-    else if(title->native_data=="mm5-dx")mm5_dx::bind(*data);else if(title->native_data=="yellow-gen2")yellow_species_tables::bind(*data);else if(title->native_data=="sml2-dx")sml2_color::bind(*data);else throw std::runtime_error("Unsupported native game-data service");
+    kind.bind(*data);
     loaded.insert_or_assign(std::string(title->native_data),Loaded{identity,std::move(data)});
     }catch(const std::exception& error) {
         // Stock play never needs this data; a mod that does reports this text.

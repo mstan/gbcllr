@@ -626,7 +626,7 @@ NativeMods::NativeMods(std::string_view rom,std::span<const NativeFeature> featu
  if(features[0].plugin=="gbcllr.sml2.adaptive-view") {
   if(rom!="5450dce1bd0c073964c374b5b5b5729dce8d00f2e807892c34af32b8bce1392e")throw std::runtime_error("SML2 native package requires the original English V1.0 cartridge");
 #if !GBCLLR_OBSERVED_DISPLAY
-  if(features[0].colorization)throw std::runtime_error("SML2 colorization requires the observed display service; rebuild with SML2 color assets and GBCLLR_DISPLAY_SERVICE=AUTO or OBSERVED");
+  if(features[0].colorization)throw std::runtime_error("This application does not include the display support required for SML2 colour. Turn the colour mod off to play.");
 #endif
   sml2_=std::make_unique<Sml2NativeMods>(features,model_cgb);observe_scanlines_=features[0].colorization;return;
  }

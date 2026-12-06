@@ -11,25 +11,26 @@ import shutil
 import sys
 import urllib.request
 import zipfile
+import platform
+from native_data_registry import KINDS
 
 ROOT=Path(__file__).resolve().parents[1]
-PROVIDERS={
-    'yellow-gen2':(['crystal_species.py','species_graphics.py'],['gen1']),
-    'mm1-dx':(['mm1_dx_data.py'],['mm1']),
-    'mm2-dx':(['mm1_dx_data.py'],['mm2']),
-    'mm3-dx':(['mm3_dx_data.py','mm5_dx_data.py'],['mm3']),
-    'mm4-dx':(['mm3_dx_data.py','mm5_dx_data.py'],['mm4']),
-    'mm5-dx':(['mm5_dx_data.py'],['mm5']),
-    'sml2-dx':(['sml2_presentation.py','mm5_dx_data.py'],['sml2'])}
 
-def stage(destination,kinds):
+def stage(destination,kinds,target_system=None,target_arch=None):
+    system='Windows' if os.name=='nt' else platform.system()
+    aliases={'amd64':'x86_64','x64':'x86_64','aarch64':'arm64'}
+    architecture=lambda value:aliases.get(value.lower(),value.lower())
+    if target_system and target_system!=system:
+        raise ValueError('Stage the player data helper on its target operating system; refusing a host interpreter for '+target_system)
+    if target_arch and architecture(target_arch)!=architecture(platform.machine()):
+        raise ValueError('The player data helper architecture does not match the build target')
     destination=Path(destination);destination.mkdir(parents=True,exist_ok=True)
     previous_file=destination/'files.json'
     previous=json.loads(previous_file.read_text(encoding='utf-8')) if previous_file.is_file() else {}
-    scripts=destination/'readers';scripts.mkdir(exist_ok=True);staged=[]
-    files={'prepare_native_data.py','native_data.py','rom_reference.py'};data=set()
+    scripts=destination/'readers';scripts.mkdir(exist_ok=True);staged=[];origins={}
+    files={'prepare_native_data.py','native_data.py','rom_reference.py','native_data_registry.py'};data=set()
     for kind in kinds:
-        readers,resources=PROVIDERS[kind];files.update(readers);data.update(resources)
+        entry=KINDS[kind];files.update(entry.readers);data.add(entry.resource)
     for name in files:
         shutil.copy2(ROOT/'tools'/name,scripts/name);staged.append(scripts/name)
     for name in data:
@@ -62,12 +63,26 @@ def stage(destination,kinds):
         # A source build already declares Python. Package its interpreter and
         # standard library locally; the player does not run or select it.
         import sysconfig
-        binary=runtime/'bin';binary.mkdir(exist_ok=True);shutil.copy2(sys.executable,binary/'python3')
+        def runtime_copy(source,target):
+            source=Path(source).resolve();target=Path(target)
+            shutil.copy2(source,target);staged.append(target)
+            origins[target.relative_to(destination).as_posix()]=str(source)
+            return str(target)
+        if Path(sys.executable).read_bytes()[:4]!=b'\x7fELF':raise ValueError('The Linux data helper must be a native ELF interpreter')
+        binary=runtime/'bin';binary.mkdir(exist_ok=True);runtime_copy(sys.executable,binary/'python3')
         library=runtime/'lib'/('python'+sysconfig.get_python_version())
-        shutil.copytree(sysconfig.get_path('stdlib'),library,dirs_exist_ok=True,ignore=shutil.ignore_patterns('site-packages','__pycache__','test','tests','idlelib','tkinter','ensurepip'))
+        shutil.copytree(sysconfig.get_path('stdlib'),library,dirs_exist_ok=True,copy_function=runtime_copy,
+            ignore=shutil.ignore_patterns('site-packages','__pycache__','test','tests','idlelib','tkinter','ensurepip','venv',
+                'config-*','*.a','*.o','Makefile*','_test*.so','_ctypes_test*.so','_tkinter*.so'))
         shared=Path(sysconfig.get_config_var('LIBDIR') or '')/(sysconfig.get_config_var('LDLIBRARY') or '')
-        if shared.is_file():shutil.copy2(shared,runtime/'lib'/shared.name)
-        staged.extend(file for file in runtime.rglob('*') if file.is_file())
+        if shared.is_file():runtime_copy(shared,runtime/'lib'/shared.resolve().name)
+        from linux_notices import InstalledPackages
+        _,notices=InstalledPackages().owner(sys.executable)
+        license_file=runtime/'LICENSE.txt'
+        license_file.write_bytes(b'\n\n'.join(path.read_bytes() for path in notices));staged.append(license_file)
+        # Developer-only provenance. It is intentionally absent from files.json
+        # and never copied into a player package.
+        (destination/'origins.json').write_text(json.dumps(origins,indent=2)+'\n',encoding='utf-8')
     (destination/'README.txt').write_text('Python runtime: Python Software Foundation; see python/LICENSE.txt.\nNative readers: gbcllr.\nDX authors and original patch notices are retained under resources.\n',encoding='utf-8')
     staged.append(destination/'README.txt')
     inventory={file.relative_to(destination).as_posix():hashlib.sha256(file.read_bytes()).hexdigest() for file in staged}
@@ -88,5 +103,7 @@ def stage(destination,kinds):
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output',type=Path,required=True)
-    parser.add_argument('--kind',action='append',required=True,choices=PROVIDERS)
-    args=parser.parse_args();stage(args.output,args.kind)
+    parser.add_argument('--kind',action='append',required=True,choices=KINDS)
+    parser.add_argument('--target-system')
+    parser.add_argument('--target-arch')
+    args=parser.parse_args();stage(args.output,args.kind,args.target_system,args.target_arch)

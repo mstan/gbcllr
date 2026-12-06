@@ -135,13 +135,17 @@ def native(name, data):
     return Path(name).suffix.lower() in NATIVE_SUFFIXES or data[:2] == b'MZ'
 
 
-def stage_notices(stage, cache, destination=None, engine=ENGINE, notices_root=NOTICES):
+def stage_notices(stage, cache, destination=None, engine=ENGINE, notices_root=NOTICES, programs=None):
     """Attribute every native file, archive member, font and image of a Windows stage.
 
     Refuses packaging for anything it cannot attribute or read. Licence texts
     are copied as bytes; the manifests are written as UTF-8.
     """
     stage = Path(stage).resolve()
+    programs=tuple(PROGRAMS if programs is None else programs)
+    if not programs or len(programs)!=len(set(programs)) or any(
+            relative_path(name).as_posix()!=name or '/' in name or not name.lower().endswith('.exe') for name in programs):
+        raise ValueError('Runtime attribution requires explicit program filenames at the package root')
     compiler = cache.get('CMAKE_C_COMPILER')
     if not compiler:
         raise ValueError('Windows runtime attribution requires the recorded C compiler')
@@ -190,7 +194,7 @@ def stage_notices(stage, cache, destination=None, engine=ENGINE, notices_root=NO
 
     def program(path, relative, data):
         record = dict(sha256=hashlib.sha256(data).hexdigest(), components=[], toolchain={}, notices=[])
-        for name, entry, evidence in static_notices.third_party(data, relative, engine, static_catalog, static_root):
+        for name, entry, evidence in static_notices.third_party(data, relative, engine, static_catalog, static_root, program_key='gbcllr-run.exe'):
             texts = []
             for notice in entry['notices']:
                 if 'file' in notice:
@@ -258,7 +262,7 @@ def stage_notices(stage, cache, destination=None, engine=ENGINE, notices_root=NO
             rows.append(dict(component=component, package=distribution['id'], version=distribution['version'],
                              source=distribution['source'], license=distribution['license'], url=distribution['url']))
         elif native(path.name, data):
-            if path.name in PROGRAMS and path.parent == stage:
+            if path.name in programs and path.parent == stage:
                 program(path, component, data)
             elif suffix in ('.dll', '.pyd'):
                 add_package(component, packages.copied_owner(path))
@@ -288,7 +292,7 @@ def stage_notices(stage, cache, destination=None, engine=ENGINE, notices_root=NO
                 raise ValueError('Refusing packaging, asset has no licence or credit entry: ' + component)
     for package in packages.static_owners(compiler):
         add_package('MinGW-w64 runtime (static: ' + ', '.join(STATIC_RUNTIME) + ')', package)
-    for name in PROGRAMS:
+    for name in programs:
         if (stage / name).is_file() and name not in static_records:
             raise ValueError('Refusing packaging, program was not scanned: ' + name)
     destination.mkdir(parents=True, exist_ok=True)
@@ -317,8 +321,9 @@ if __name__ == '__main__':
     parser.add_argument('--stage', type=Path, required=True)
     parser.add_argument('--build-dir', type=Path, required=True)
     parser.add_argument('--output', type=Path)
+    parser.add_argument('--program',action='append',help='Engine-built program filename at the stage root; repeat for multiple programs')
     args = parser.parse_args()
     cache = dict(re.findall(r'^([^/#:\n]+):[^=\n]+=(.*)$',
                             (args.build_dir / 'CMakeCache.txt').read_text(), re.MULTILINE))
-    rows = stage_notices(args.stage, cache, args.output)
+    rows = stage_notices(args.stage, cache, args.output, programs=args.program)
     print(json.dumps(dict(attributed_components=len(rows))))

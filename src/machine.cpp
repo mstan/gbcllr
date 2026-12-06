@@ -1,5 +1,6 @@
 #include <gbcllr/machine.hpp>
 #include <gbcllr/diagnostics.hpp>
+#include <gbcllr/title.hpp>
 #include <recomp_persistence/atomic_file.h>
 #include <gb.h>
 #include "identity.h"
@@ -755,15 +756,14 @@ bool Machine::restore(std::span<const uint8_t> data,std::string& error) {
     return restore_state(data,error,true);
 }
 bool Machine::direct_checkpoint_history() const {
+    const auto* title=title_variant(impl_->identity);
+    if(!title||impl_->options.model!=Model::dmg||impl_->sgb)return false;
     // Keep the same trusted encoder/restore contract while bypassing reverse
     // page comparison and patch assembly for this exact offline DMG title.
-    if(impl_->options.model==Model::dmg && !impl_->sgb &&
-        impl_->identity=="7a108770a7c1ad592b52d0c46d7ead422d0a20961abaafca3d40086e3f2f588f")return true;
+    if(title->native_checkpoint=="tetris")return true;
     // The qualified native stock picture keeps bounded typed checkpoints.
     // Enhanced, reference, SGB and unrelated profiles retain reverse pages.
-    return impl_->options.model==Model::dmg && !impl_->sgb &&
-        impl_->gb.llr_frame_picture_enabled &&
-        impl_->identity=="42045a1642f77b568534ab85b9db93c8a33d2b95c38ae84c987f497e8d52f97f";
+    return impl_->gb.llr_frame_picture_enabled&&title->native_checkpoint=="frame-picture";
 }
 void Machine::checkpoint(RewindState& state) const {
     if(impl_->cooperative_active)throw std::runtime_error("rewind requires an offline machine");

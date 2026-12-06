@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "packages": {
+    "python@3.13.1-1": {
+      "upstream": "CPython 3.13.1",
+      "url": "https://raw.githubusercontent.com/python/cpython/v3.13.1/LICENSE",
+      "notices": [
+        {
+          "file": "cpython-3.13.1-LICENSE.txt",
+          "sha256": "78b12c3a81360b357002334f0e70ea0e92eebf7a9b358805c03c48484945f3bb"
+        }
+      ]
+    }
+  }
+}

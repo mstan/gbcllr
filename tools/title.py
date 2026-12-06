@@ -112,7 +112,7 @@ def arguments(parser):
     parser.add_argument('--quality', choices=['quick', 'optimized'], default='quick')
     parser.add_argument('--execution', choices=['HLE', 'LLE', 'QA_STOP_ON_MISS'], default='HLE')
     parser.add_argument('--jobs', type=int, choices=range(1, 9), default=3)
-    parser.add_argument('--allow-different-engine', action='store_true', help='Quick engine development only')
+    parser.add_argument('--allow-different-engine', action='store_true', help='Engine development and prepared reviews only')
 
 
 if __name__ == '__main__':

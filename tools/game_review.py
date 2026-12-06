@@ -82,10 +82,10 @@ class ReviewGame:
         (profile/'states').mkdir(exist_ok=True)
         if case.get('checkpoint') and not(profile/'states/slot-1.state').exists():shutil.copy2(case['checkpoint'],profile/'states/slot-1.state')
         cfg=profile/'desktop.cfg'
-        lines=cfg.read_text().splitlines()if cfg.exists()else['gbcllr-desktop 1']
+        lines=cfg.read_text(encoding='utf-8').splitlines()if cfg.exists()else['gbcllr-desktop 1']
         values={'fullscreen':'0','volume':'100','audio':'1','scale':'3','source':str(source),'adaptive_view':'1','view_width':'-1'}
         lines=[line for line in lines if line.split(' ',1)[0]not in values]
-        cfg.write_text('\n'.join(lines+[k+' '+v for k,v in values.items()])+'\n')
+        cfg.write_text('\n'.join(lines+[k+' '+v for k,v in values.items()])+'\n',encoding='utf-8')
         self.control=self.runtime/'control'/(case['id']+'-'+str(time.time_ns()));self.control.mkdir(parents=True)
         env=os.environ.copy();env['GBCLLR_REVIEW_DIR']=str(self.control)
         for name in ('SDL_AUDIODRIVER','SDL_VIDEODRIVER','GBCLLR_WINDOW_HIDDEN','LNG_TEST_HIDDEN','LNG_SCRIPT'):env.pop(name,None)

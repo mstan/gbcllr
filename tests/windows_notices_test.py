@@ -106,6 +106,11 @@ class StageGate(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'cannot read program gbcllr-run.exe'):
             self.gate({'gbcllr-run.exe': b'MZ but not a PE image'})
 
+    def test_configured_program_keeps_required_component_checks(self):
+        stage=self.stage({'another-game.exe':pe()})
+        with self.assertRaisesRegex(ValueError,'expected component .* not detected'):
+            windows_notices.stage_notices(stage,{'CMAKE_C_COMPILER':str(GCC)},programs=('another-game.exe',))
+
     def test_native_archive_member_refused(self):
         buffer = io.BytesIO()
         with zipfile.ZipFile(buffer, 'w') as archive:

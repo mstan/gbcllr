@@ -9,7 +9,15 @@
 #include <stdexcept>
 #include <sstream>
 #include <cstdlib>
+#include <memory>
 #include "native_data.hpp"
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <shellapi.h>
+#endif
 
 namespace gbcllr {void execute_commands(Machine&,const std::filesystem::path&,bool*);}
 
@@ -29,6 +37,26 @@ int desktop(gbcllr::Machine&, const std::filesystem::path&, bool,DesktopConfig&)
 int main(int argc,char** argv) {
     bool show_window_errors=false;
     try {
+        std::vector<std::string> arguments;
+#ifdef _WIN32
+        // The Windows narrow argv uses the active ANSI code page. Read the
+        // original wide command line so image/profile paths remain UTF-8.
+        int count=0;auto wide=CommandLineToArgvW(GetCommandLineW(),&count);
+        if(!wide)throw std::runtime_error("Cannot read the command line");
+        const auto release=[](wchar_t** value){LocalFree(value);};
+        std::unique_ptr<wchar_t*,decltype(release)> owned(wide,release);
+        for(int i=0;i<count;++i){
+            const int size=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,wide[i],-1,nullptr,0,nullptr,nullptr);
+            if(!size)throw std::runtime_error("Invalid command-line text");
+            std::string text(size,'\0');
+            if(!WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,wide[i],-1,text.data(),size,nullptr,nullptr))
+                throw std::runtime_error("Cannot read command-line text");
+            text.resize(size-1);arguments.push_back(std::move(text));
+        }
+        argc=count;
+#else
+        for(int i=0;i<argc;++i)arguments.emplace_back(argv[i]);
+#endif
         gbcllr::Options opts;
         std::filesystem::path rom,frame,trace,save,boot,commands,profile,mod_package;
         std::vector<std::filesystem::path> additional_mods;
@@ -36,25 +64,25 @@ int main(int argc,char** argv) {
         bool window=false,headless=false,muted=false,skip_launcher=false,force_launcher=false,model_explicit=false;
         bool link_lobby=false;
         for(int i=1;i<argc;++i) {
-            std::string a=argv[i];
-            auto value=[&]() -> std::string {if(++i>=argc)throw std::runtime_error("missing value for "+a);return argv[i];};
-            if(a=="--rom")rom=value();
-            else if(a=="--content-rom")gbcllr::add_native_data_source(value());
+            std::string a=arguments[i];
+            auto value=[&]() -> std::string {if(++i>=argc)throw std::runtime_error("missing value for "+a);return arguments[i];};
+            if(a=="--rom")rom=std::filesystem::u8path(value());
+            else if(a=="--content-rom")gbcllr::add_native_data_source(std::filesystem::u8path(value()));
             else if(a=="--frames"){frames=std::stoull(value());headless=true;}
             else if(a=="--model") {auto m=value();if(m!="dmg"&&m!="cgb")throw std::runtime_error("model must be dmg or cgb");opts.model=m=="cgb"?gbcllr::Model::cgb:gbcllr::Model::dmg;model_explicit=true;}
-            else if(a=="--boot-rom")boot=value();
+            else if(a=="--boot-rom")boot=std::filesystem::u8path(value());
             else if(a=="--reference")opts.native=false;
             else if(a=="--sgb-service")opts.sgb_service=true;
-            else if(a=="--frame"){frame=value();headless=true;}
-            else if(a=="--trace"){trace=value();headless=true;}
-            else if(a=="--save")save=value();
-            else if(a=="--commands")commands=value();
-            else if(a=="--mod-package") {auto path=value();if(mod_package.empty())mod_package=path;else additional_mods.emplace_back(path);}
+            else if(a=="--frame"){frame=std::filesystem::u8path(value());headless=true;}
+            else if(a=="--trace"){trace=std::filesystem::u8path(value());headless=true;}
+            else if(a=="--save")save=std::filesystem::u8path(value());
+            else if(a=="--commands")commands=std::filesystem::u8path(value());
+            else if(a=="--mod-package") {auto path=std::filesystem::u8path(value());if(mod_package.empty())mod_package=path;else additional_mods.emplace_back(path);}
             else if(a=="--window")window=true;
             else if(a=="--launcher"){window=true;force_launcher=true;skip_launcher=false;}
             else if(a=="--link-lobby"){window=true;force_launcher=true;skip_launcher=false;link_lobby=true;}
             else if(a=="--skip-launcher"){skip_launcher=true;force_launcher=false;}
-            else if(a=="--profile")profile=value();
+            else if(a=="--profile")profile=std::filesystem::u8path(value());
             else if(a=="--mute")muted=true;
             else if(a=="--help") {
                 std::cout<<"gbcllr-run --rom FILE [--frames N] [--model dmg|cgb] [--boot-rom FILE]\n"
@@ -104,12 +132,13 @@ int main(int argc,char** argv) {
 #ifdef GBCLLR_SDL
         if(window)data_cache=desktop_config.profile;
 #endif
-        // Logged once when it fails; stock play continues and a mod that needs
-        // the data was already refused (desktop) or reports it at its guard.
+        // Stock play can continue after preparation fails. The shared guard
+        // below refuses an enabled mod that needs the unavailable data.
         try {gbcllr::prepare_native_data(rom,data_cache);}
         catch(const std::exception& error){std::cerr<<"gbcllr: "<<error.what()<<'\n';}
         if(!mod_package.empty()&&!window)opts.mods.push_back(gbcllr::read_mod_package(mod_package,gbcllr::sha256(image)).feature);
         for(const auto& package:additional_mods)opts.mods.push_back(gbcllr::read_mod_package(package,gbcllr::sha256(image)).feature);
+        gbcllr::require_native_data(gbcllr::sha256(image),opts.mods);
         gbcllr::Machine m(image,opts);
         gbcllr::ExecutionExitReport execution_report("solo",[&]{return std::array{m.execution_stats()};});
 #ifdef GBCLLR_SDL

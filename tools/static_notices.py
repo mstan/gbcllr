@@ -109,12 +109,23 @@ def _source_holds(check, engine):
     return True
 
 
-def third_party(data, relative, engine, catalog, catalog_root=CATALOG):
+def third_party(data, relative, engine, catalog, catalog_root=CATALOG, *, image_format='pe', program_key=None):
     """[(component, entry, evidence)] for third-party code found in one PE; raises on any gap.
 
     Committed notice files are hash-checked here; staged ones by the caller.
     """
-    pe_image(data, relative)
+    if image_format=='pe':
+        pe_image(data, relative)
+    elif image_format=='elf':
+        if len(data)<52 or data[:4]!=b'\x7fELF' or data[4] not in (1,2) or data[5] not in (1,2) or data[6]!=1:
+            raise ValueError(f'Refusing packaging, cannot read ELF program {relative}')
+        order='little' if data[5]==1 else 'big'
+        expected=64 if data[4]==2 else 52
+        at=52 if data[4]==2 else 40
+        if len(data)<expected or int.from_bytes(data[at:at+2],order)!=expected or int.from_bytes(data[16:18],order) not in (2,3):
+            raise ValueError(f'Refusing packaging, damaged ELF program {relative}')
+    else:
+        raise ValueError('Unsupported program format for static notice attribution')
     problems, found = [], []
     families = {}
     for name, patterns in catalog['families'].items():
@@ -142,7 +153,7 @@ def third_party(data, relative, engine, catalog, catalog_root=CATALOG):
     for family in sorted(families.keys() - matched):
         problems.append(f'{relative}: contains {family} code ({families[family][0]}) '
                         'with no reviewed component and notice (unreviewed version or unknown library)')
-    for name in catalog.get('release_programs', {}).get(Path(relative).name, ()):
+    for name in catalog.get('release_programs', {}).get(program_key or Path(relative).name, ()):
         if name not in {component for component, _, _ in found}:
             problems.append(f'{relative}: expected component {name} not detected '
                             '(evidence no longer visible; update the catalog markers)')

@@ -18,8 +18,8 @@ bool coop_selection(const DesktopConfig& c) {
     return c.coop_enabled&&c.package&&(c.package->feature.plugin=="gbcllr.xtreme2.adaptive-view"||c.package->feature.plugin=="gbcllr.xtreme2.coop");
 }
 bool gen2_pair(const DesktopConfig& c) {
-    return !c.link_rom.empty()&&gbcllr::Gen2NativeMods::linked_pair(gbcllr::sha256(gbcllr::read_file(c.rom)),
-        gbcllr::sha256(gbcllr::read_file(c.link_rom)));
+    return !c.link_rom.empty()&&gbcllr::Gen2NativeMods::linked_pair(gbcllr::sha256(gbcllr::read_file(std::filesystem::u8path(c.rom))),
+        gbcllr::sha256(gbcllr::read_file(std::filesystem::u8path(c.link_rom))));
 }
 bool gen2_selection(const DesktopConfig& c) {
     if(!c.package||!gen2_pair(c))return false;
@@ -114,8 +114,8 @@ struct DesktopNetLobby {
         coop=coop_selection(c);first=c.coop_first;shoulders=c.weapon_cycle;shared=c.coop_shared&&c.coop_view==0;smooth=c.smooth_gameplay;
         width=c.adaptive?(c.view_width<0?384u:unsigned(c.view_width)):160u;
         if(!coop&&c.link_rom.empty())throw std::runtime_error("Choose the other cartridge in Linked play first.");
-        auto primary=gbcllr::sha256(gbcllr::read_file(c.rom));
-        auto second=coop?std::string{}:gbcllr::sha256(gbcllr::read_file(c.link_rom));
+        auto primary=gbcllr::sha256(gbcllr::read_file(std::filesystem::u8path(c.rom)));
+        auto second=coop?std::string{}:gbcllr::sha256(gbcllr::read_file(std::filesystem::u8path(c.link_rom)));
         if(coop&&primary!="e37a14a8e61bd64f2226dacc26a7ee75dd90abfcf88c5016eb97b76ecda0ddca")throw std::runtime_error("Co-op requires the supported Xtreme 2 cartridge.");
         name=coop?"Mega Man Xtreme 2 co-op":desktop_title(primary)+" / "+desktop_title(second);
         if(!coop&&second<primary) {std::swap(primary,second);name=desktop_title(primary)+" / "+desktop_title(second);}
@@ -207,9 +207,9 @@ void desktop_net_launch(DesktopConfig& c,const RecompLauncherCNetplayLaunch& lau
     if(coop) {
         if(!c.net_lobby||!c.net_lobby->coop||c.sgb_requested)throw std::runtime_error("Open the Xtreme 2 co-op lobby before starting.");
         auto& room=*c.net_lobby;
-        start->images[0]=gbcllr::read_file(c.rom);start->machines[0]=primary;
+        start->images[0]=gbcllr::read_file(std::filesystem::u8path(c.rom));start->machines[0]=primary;
         auto& machine=start->machines[0];machine.model=gbcllr::Model::cgb;
-        if(!c.boot.empty())machine.boot_rom=gbcllr::read_file(c.boot);
+        if(!c.boot.empty())machine.boot_rom=gbcllr::read_file(std::filesystem::u8path(c.boot));
         if(gbcllr::sha256(machine.boot_rom)!="b4f2e416a35eef52cba161b159c7c8523a92594facb924b3ede0d722867c50c7")throw std::runtime_error("Select the verified Color boot ROM for co-op.");
         gbcllr::NativeFeature feature;feature.plugin="gbcllr.xtreme2.coop";feature.player1_character=room.first;feature.weapon_cycle=room.shoulders;feature.smooth_gameplay=room.smooth;
         machine.mods={feature};start->options.topology=gbcllr::NetTopology::xtreme2_coop;
@@ -218,16 +218,16 @@ void desktop_net_launch(DesktopConfig& c,const RecompLauncherCNetplayLaunch& lau
         // Do not even inspect the guest's personal campaign path.
         if(start->write_progress){start->local_save=save;if(std::filesystem::exists(save))start->options.initial_host_battery=gbcllr::read_file(save);}
     } else {
-    start->images[local]=gbcllr::read_file(c.rom);start->images[remote]=gbcllr::read_file(c.link_rom);
+    start->images[local]=gbcllr::read_file(std::filesystem::u8path(c.rom));start->images[remote]=gbcllr::read_file(std::filesystem::u8path(c.link_rom));
     for(const auto& image:start->images)if(primary.native&&GBCLLR_PROGRAM_COUNT) {
         auto sha=gbcllr::sha256(image);bool compiled=false;
         for(unsigned i=0;i<GBCLLR_PROGRAM_COUNT;++i)compiled|=sha==gbcllr_program_sha256[i];
         if(!compiled)throw std::runtime_error("This build does not include both selected cartridges.");
     }
     start->machines[local]=primary;start->machines[local].mods.clear();
-    if(!c.boot.empty())start->machines[local].boot_rom=gbcllr::read_file(c.boot);
+    if(!c.boot.empty())start->machines[local].boot_rom=gbcllr::read_file(std::filesystem::u8path(c.boot));
     start->machines[remote]=start->machines[local];
-    if(!c.link_boot.empty())start->machines[remote].boot_rom=gbcllr::read_file(c.link_boot);
+    if(!c.link_boot.empty())start->machines[remote].boot_rom=gbcllr::read_file(std::filesystem::u8path(c.link_boot));
     for(unsigned i=0;i<2;++i) {
         auto& options=start->machines[i];auto sha=gbcllr::sha256(options.boot_rom);
         if(sha!="cf053eccb4ccafff9e67339d4e78e98dce7d1ed59be819d2a1ba2232c6fce1c7"&&
@@ -245,12 +245,12 @@ void desktop_net_launch(DesktopConfig& c,const RecompLauncherCNetplayLaunch& lau
         for(auto& machine:start->machines)machine.mods={feature};
     } else if(c.package&&c.adaptive)throw std::runtime_error("This linked view requires two qualified CGB Gen2 cartridges.");
     if(!c.link_state.empty()) {
-        start->options.initial_pair=gbcllr::read_file(c.link_state);
+        start->options.initial_pair=gbcllr::read_file(std::filesystem::u8path(c.link_state));
         // Disposable prepared sessions never replace the player's original.
         start->local_save=c.profile/"linked-native.sav";
     } else {
         if(std::filesystem::exists(save))start->options.initial_batteries[local]=gbcllr::read_file(save);
-        if(!c.link_save.empty())start->options.initial_batteries[remote]=gbcllr::read_file(c.link_save);
+        if(!c.link_save.empty())start->options.initial_batteries[remote]=gbcllr::read_file(std::filesystem::u8path(c.link_save));
         start->local_save=save;
     }
     }

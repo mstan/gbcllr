@@ -235,7 +235,6 @@ int option_set(void* p,const char* package,const char* f,const char* option,cons
     if(!*v){gbcllr::remove_native_data_source(source.id);c.content_images.erase(std::string(source.id));}
     else {
      gbcllr::add_native_data_source(std::filesystem::u8path(v),source.id);
-     if(!c.rom.empty())gbcllr::prepare_native_data(std::filesystem::u8path(c.rom),c.package_profile);
      c.content_images[std::string(source.id)]=v;
     }
     c.persist();c.mod_error.clear();return 1;
@@ -269,17 +268,21 @@ int option_set(void* p,const char* package,const char* f,const char* option,cons
 }
 int commit(void* p,const char* image) {
  auto& c=config(p);const bool session_mods=c.session_mods;try {
-  desktop_stage_cartridge(c,image?image:"");
+  desktop_stage_cartridge(c,std::filesystem::u8path(image?image:""));
   c.session_mods=true;desktop_require_native_data(c); // The check reads the offline selection.
-  if(extended(c)&&c.extended_content&&!gbcllr::native_data_source_requirements(c.package_identity).empty()) {
-   const auto* title=gbcllr::title_variant(c.package_identity);
-   if(title&&gbcllr::native_data_identity(title->native_data).empty())
-    throw std::runtime_error("Open Mods > Gen 2 Pokemon and click Browse to select your original Crystal cartridge, then choose Play.");
-  }
   c.persist();c.mod_error.clear();return 1;
  }catch(const std::exception& e){c.session_mods=session_mods;c.mod_error=e.what();return 0;}
 }
-int commit_netplay(void* p,const char* image) {auto& c=config(p);try {desktop_stage_cartridge(c,image?image:"");}catch(const std::exception& e){c.mod_error=e.what();return 0;}if(c.sgb_requested){c.mod_error="SGB compatibility sessions are available in offline play only. Disable SGB for the next start before linked play.";return 0;}if(extended(c)&&c.extended_content){c.mod_error="Extended content is not yet available for linked play.";return 0;}if(c.gift_enabled){c.mod_error="Native gifts are available in offline play only. Unqueue the gift before linked play.";return 0;}c.session_mods=xtreme2(c)&&c.coop_enabled;return 1;}
+int prepare_with_progress(void* p,const char* image,int (*report)(void*,float,const char*),void* report_ctx) {
+ auto& c=config(p);try {
+  if(report&&!report(report_ctx,-1,"Preparing game data..."))return 0;
+  auto prepared=c;
+  desktop_stage_cartridge(prepared,std::filesystem::u8path(image?image:""));
+  if(report&&!report(report_ctx,1,"Game data ready"))return 0;
+  c=std::move(prepared);c.mod_error.clear();return 1;
+ }catch(const std::exception& e){c.mod_error=e.what();return 0;}
+}
+int commit_netplay(void* p,const char* image) {auto& c=config(p);try {desktop_stage_cartridge(c,std::filesystem::u8path(image?image:""));}catch(const std::exception& e){c.mod_error=e.what();return 0;}if(c.sgb_requested){c.mod_error="SGB compatibility sessions are available in offline play only. Disable SGB for the next start before linked play.";return 0;}if(extended(c)&&c.extended_content){c.mod_error="Extended content is not yet available for linked play.";return 0;}if(c.gift_enabled){c.mod_error="Native gifts are available in offline play only. Unqueue the gift before linked play.";return 0;}c.session_mods=xtreme2(c)&&c.coop_enabled;return 1;}
 int install(void* p,const char* path) {
  auto& c=config(p);try {
   if(!c.package||!path)throw std::runtime_error("Choose a native package for this cartridge.");
@@ -323,12 +326,12 @@ int desktop_verify_boot_for_rom(void* p,const char* boot,const char* rom,RecompL
  *out={};std::string detail;
  try {
   auto& context=*static_cast<DesktopBootContext*>(p);
-  auto path=rom&&*rom?std::filesystem::path(rom):std::filesystem::path(context.config.rom);
+  auto path=rom&&*rom?std::filesystem::u8path(rom):std::filesystem::u8path(context.config.rom);
   if(path.empty())throw std::runtime_error("Choose the cartridge before its boot ROM.");
   auto image=gbcllr::read_file(path);
   if(image.size()<=0x143)throw std::runtime_error("Choose a valid cartridge image.");
   auto model=desktop_boot_model(context,gbcllr::sha256(image),image[0x143],
-   boot&&*boot?gbcllr::sha256(gbcllr::read_file(boot)):std::string{});
+   boot&&*boot?gbcllr::sha256(gbcllr::read_file(std::filesystem::u8path(boot))):std::string{});
   if(boot&&*boot) {
    out->ok=1;detail="Boot ROM verified for the cartridge and selected enhancements.";
    context.config.color=model==gbcllr::Model::cgb;
@@ -340,6 +343,7 @@ RecompLauncherCModProvider desktop_mod_provider(DesktopConfig& c) {
  RecompLauncherCModProvider p{};p.ctx=&c;p.package_count=count;p.package_get=package_get;p.feature_count=feature_count;p.feature_get=feature_get;
  p.feature_option_get=option_get;p.feature_choice_get=choice_get;p.feature_enable=enable;p.feature_set_option=option_set;
  p.commit=commit;p.commit_netplay=commit_netplay;p.install_archive=install;p.remove_package=remove;p.last_error=error;
+ p.prepare_with_progress=prepare_with_progress;
  p.archive_extension=".gbmod";p.archive_description="Native enhancement package";return p;
 }
 DesktopSourcePickers::DesktopSourcePickers(DesktopConfig& c,const RecompLauncherCModProvider& provider):provider_(&provider) {
