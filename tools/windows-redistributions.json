@@ -1,0 +1,53 @@
+[
+  {
+    "id": "python-embed-amd64",
+    "version": "3.12.5",
+    "prefix": "native-data/python",
+    "source": "CPython and bundled Windows dependencies",
+    "license": "PSF-2.0 and bundled dependency notices",
+    "url": "https://www.python.org/ftp/python/3.12.5/python-3.12.5-embed-amd64.zip",
+    "archive_sha256": "54d4a758fbc87bd425a32b2f390077e6e8c2c0155d9907739240322ee84e44ab",
+    "files": {
+      "python312.dll": "8ad53c67c2b4db4387d5f72ee2a3ca80c40af444b22bf41a6cfda2225a27bb93",
+      "python3.dll": "29f173e0147390a99f541ba0c0231fdd7dfbca84d0e2e561ef352bf1ec72f5db",
+      "vcruntime140.dll": "4d292623516f65c80482081e62d5dadb759dc16e851de5db24c3cbb57b87db83",
+      "vcruntime140_1.dll": "a113f192195f245f17389e6ecbed8005990bcb2476ddad33f7c4c6c86327afe5",
+      "pyexpat.pyd": "31712ae276e2ced05ecda3e1c08fbbcc2cff8474a972626aba55f7797f0ed8c9",
+      "select.pyd": "678e09ad44be42fa9bc9c7a18c25dbe995a59b6c36a13eecc09c0f02a647b6f0",
+      "unicodedata.pyd": "c65073b65f107e471c9be3c699fb11f774e9a07581f41229582f7b2154b6fc3c",
+      "winsound.pyd": "b2b9d98a1b62ed2f734ad8a8062ed90d572bc8347c528a4a0ac7829e98efdda0",
+      "_asyncio.pyd": "7a5c88ce496bafdf31a94ae6d70b017070703bc0a7da1dfae7c12b21bb61030d",
+      "_bz2.pyd": "324268786921ec940cbd4b5e2f71dafd08e578a12e373a715658527e5b211697",
+      "_ctypes.pyd": "8978972cf341ccd0edf8435d63909a739df7ef29ec7dd57ed5cab64b342891f0",
+      "_decimal.pyd": "95b9850e6fb335b235589dd1348e007507c6b28e332c9abb111f2a0035c358e5",
+      "_elementtree.pyd": "d134e731716bb4538596fa42b5b48602ea18e3ebaab1ed0dc04a9e66fed3f5e2",
+      "_hashlib.pyd": "f95ec2562a3c70fb1a6e44d72f4223ce3c7a0f0038159d09dce629f59591d5aa",
+      "_lzma.pyd": "6d548db0ab73291f82cf0f4ca9ec0c81460185319c8965e829faeacae19444ff",
+      "_msi.pyd": "8ed34ee214c431b0dcbd87056918f1c6a1a6223dbdf4358f0d314bda9a233910",
+      "_multiprocessing.pyd": "14bdd15d60b9d6141009aeedc606007c42b46c779a523d21758e57cf126dc2a4",
+      "_overlapped.pyd": "46dec978ec8cb2146854739bfeddea93335dcc92a25d719352b94f9517855032",
+      "_queue.pyd": "76bba42b1392dc57a867aef385b990fa302a4f1dcf453705ac119c9c98a36e8d",
+      "_socket.pyd": "2c2a6a6ba360e38f0c2b5a53b4626f833a3111844d95615ebf35be0e76b1ef7a",
+      "_sqlite3.pyd": "fb00951d39084e88871c813d6c4043ce8afb60ab6d012e699ddd607baa10f6e1",
+      "_ssl.pyd": "68dad60ff6fb36c88ef1c47d1855517bfe8de0f5ddea0f630b65b622a645d53a",
+      "_uuid.pyd": "793e44c75e7d746af2bb5176e46c454225f07cb27b1747f1b83d1748d81ad9ac",
+      "_wmi.pyd": "5818679010bb536a3d463eeee8ce203e880a8cd1c06bf1cb6c416ab0dc024d94",
+      "_zoneinfo.pyd": "40fae85ae209442cfca134313dbb3bb286ec5293f64271fd40616f9d46d238c2",
+      "libcrypto-3.dll": "05fe080eab7fc535c51e10c1bd76a2f3e6217f9c91a25034774588881c3f99de",
+      "libffi-8.dll": "eff52743773eb550fcc6ce3efc37c85724502233b6b002a35496d828bd7b280a",
+      "libssl-3.dll": "2e9fbcd8f7fdc13a5179533239811456554f2b3aa2fb10e1b17be0df81c79006",
+      "sqlite3.dll": "809c7b48b73c95b361d13c753e7a6e3c83124a27e18aac81df7c876f32e98e00"
+    },
+    "notices": {
+      "LICENSE.txt": "e502c6b880ff58d614901495a9009c136539cd0b1e2a2abb8fc00b934c203419"
+    },
+    "source_notices": [
+      {
+        "path": "licenses/python-3.12.5.txt",
+        "name": "PYTHON-THIRD-PARTY.txt",
+        "sha256": "bad93f2d7f71f6729b12cf0080951ace371acaf5e3fd6835118d53cd4bfd9120",
+        "url": "https://github.com/python/cpython/blob/v3.12.5/Doc/license.rst"
+      }
+    ]
+  }
+]

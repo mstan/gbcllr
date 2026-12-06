@@ -14,6 +14,7 @@ import subprocess
 import zipfile
 
 import title
+from windows_notices import stage_notices
 
 
 def digest(path):
@@ -104,11 +105,7 @@ def package(args):
                 if source.is_file() and any(word in source.name.upper() for word in ('LICENSE', 'COPYING', 'OFL', 'NOTICE')):
                     shutil.copy2(source, licenses / (source_root.name + '-' + source.name))
     if os.name == 'nt':
-        shared = Path(title.executable('gcc', 'gcc.exe')).parent.parent / 'share/licenses'
-        for package_name in ('SDL2', 'gcc-libs', 'libwinpthread', 'openssl', 'libjuice', 'enet', 'zlib'):
-            source = shared / package_name
-            if source.is_dir():
-                shutil.copytree(source, licenses / package_name)
+        stage_notices(root, cache)
     (root / 'README.txt').write_text(
         data.get('name', data['games'][data['default']]['title']) + '\n\n'
         + (f'Review build ({args.quality} quality).\n\n' if args.review else '')
