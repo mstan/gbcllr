@@ -1,7 +1,7 @@
 gbcllr-native-package 1
 id "sml2.adaptive-view"
 version "1.0.0"
-target "42045a1642f77b568534ab85b9db93c8a33d2b95c38ae84c987f497e8d52f97f"
+target "5450dce1bd0c073964c374b5b5b5729dce8d00f2e807892c34af32b8bce1392e"
 plugin "gbcllr.sml2.adaptive-view" 1
 view_width -1
 colorization 1

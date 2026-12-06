@@ -30,7 +30,8 @@ int main(int argc,char** argv){try{
   rejects([&]{NativeMods wrong(title.sha256,mismatched,false);},"another title's native package accepted");
   c.adaptive=c.weapon_cycle=c.smooth_gameplay=c.no_flicker=true;
   auto provider=desktop_mod_provider(c);
-  check(provider.package_count(provider.ctx)==3&&provider.feature_count(provider.ctx)==6,"solo title mod catalog count incorrect");
+  // Adaptive, DX, Presentation and Diagnostics; four title features, DX, Presentation, recording.
+  check(provider.package_count(provider.ctx)==4&&provider.feature_count(provider.ctx)==7,"solo title mod catalog count incorrect");
   bool seen_weapon=false,seen_smooth=false,seen_flicker=false,seen_dx=false;
   for(int i=0;i<provider.feature_count(provider.ctx);++i){
    RecompLauncherCModFeature feature{};check(provider.feature_get(provider.ctx,i,&feature),"catalog feature missing");

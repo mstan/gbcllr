@@ -66,7 +66,7 @@ def build(args):
     actual = git(ENGINE, 'rev-parse', 'HEAD')
     if data.get('engine_revision') != actual and not args.allow_different_engine:
         raise ValueError('The title engine pin differs from this engine checkout')
-    if args.quality == 'optimized':
+    if args.quality == 'optimized' and not getattr(args, 'review', False):
         if args.allow_different_engine:
             raise ValueError('Release builds use the exact committed engine pin')
         on_default(manifest.parent)
@@ -83,6 +83,7 @@ def build(args):
             '-DBUILD_TESTING=OFF', '-DGBCLLR_SDL=ON', '-DGBCLLR_RECOMP_UI=ON',
             '-DGBCLLR_TITLE_MANIFEST=' + str(manifest),
             '-DGBCLLR_BUILD_QUALITY=' + args.quality,
+            '-DGBCLLR_DESKTOP_REVIEW=' + ('ON' if getattr(args, 'review', False) else 'OFF'),
             '-DGBCLLR_EXECUTION_MODE=' + args.execution,
             '-DGBCLLR_ROM=' + str(inputs[data['default']]),
             '-DGBCLLR_ADDITIONAL_ROMS=' + ';'.join(str(path) for key, path in inputs.items() if key != data['default']),

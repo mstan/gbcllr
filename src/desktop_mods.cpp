@@ -1,5 +1,6 @@
 #include "desktop_mods.hpp"
 #include "native_mods.hpp"
+#include "native_data.hpp"
 #include "megaman_titles.hpp"
 #include "gen2_gifts.hpp"
 #include <gbcllr/title.hpp>
@@ -24,6 +25,7 @@ bool gift_identity(DesktopConfig& c,const char* p,const char* f){return c.packag
 template<size_t N> void copy(char(&dst)[N],const std::string& s){std::snprintf(dst,N,"%s",s.c_str());}
 std::string value(int n){return n<0?"fit":std::to_string(n);}
 bool sml2(DesktopConfig& c){return c.package&&c.package->feature.plugin=="gbcllr.sml2.adaptive-view";}
+bool sml2_dx_identity(DesktopConfig& c,const char* p,const char* f){return sml2(c)&&p&&f&&c.package->id==p&&!std::strcmp(f,"dx-color");}
 bool gen2(DesktopConfig& c){return c.package&&c.package->feature.plugin=="gbcllr.gen2.adaptive-view";}
 bool extended(DesktopConfig& c){return c.package&&c.package->feature.plugin=="gbcllr.gen1.extended";}
 bool extended_identity(DesktopConfig& c,const char* p,const char* f,const char* id){return extended(c)&&p&&f&&c.package->id==p&&!std::strcmp(f,id);}
@@ -42,7 +44,7 @@ const char* author(DesktopConfig& c){
 const char* dx_author(DesktopConfig& c){return c.dx_package->author.empty()?"See bundled DX credits":c.dx_package->author.c_str();}
 bool custom(DesktopConfig& c){for(auto n:widths)if(n==c.view_width)return false;return true;}
 int game_packages(DesktopConfig& c){return int(bool(c.package))+int(bool(c.dx_package));}
-int game_features(void* p){auto& c=config(p);return (c.package?(megaman(c)?4:xtreme2(c)?4:extended(c)?3:gen2(c)?2:1):0)+int(bool(c.dx_package));}
+int game_features(void* p){auto& c=config(p);return (c.package?(megaman(c)?4:xtreme2(c)?4:extended(c)?3:(gen2(c)||sml2(c))?2:1):0)+int(bool(c.dx_package));}
 int count(void* p){return game_packages(config(p))+2+config(p).sgb_supported;}
 int feature_count(void* p){return game_features(p)+2+config(p).sgb_supported;}
 int package_get(void* p,int i,RecompLauncherCModPackage* out) {
@@ -67,11 +69,11 @@ int package_get(void* p,int i,RecompLauncherCModPackage* out) {
   const bool installed=std::filesystem::exists(c.package_profile/"native-dx-package.gbmod");
   copy(out->description,c.dx_package->description);copy(out->status,installed?"Installed native mod; applies on next start":"Included with the app; applies on next start");out->enabled=c.colorization;out->removable=installed;return 1;
  }
- copy(out->id,c.package->id);copy(out->version,c.package->version);copy(out->name,megaman(c)||xtreme2(c)||gen2(c)||extended(c)?"Native enhancements":"Widescreen");
+ copy(out->id,c.package->id);copy(out->version,c.package->version);copy(out->name,megaman(c)||xtreme2(c)||gen2(c)||extended(c)||sml2(c)?"Native enhancements":"Widescreen");
  copy(out->author,author(c));
  copy(out->description,extended(c)?"Choose widescreen,Extended content and optional expanded encounters.":oracle(c)?"Reveal more of large rooms and their actors. Other scenes retain the original view.":(c.package&&c.package->feature.plugin=="gbcllr.gen1.adaptive-view")?"Expand the qualified Pallet field and its native actors. Other scenes retain the original view.":gen2(c)?"Expand the qualified Cherrygrove field and its native objects. Other scenes retain the original view.":"Expand the world, enemy range and HUD to your window.");
  bool installed=std::filesystem::exists(c.package_profile/"native-package.gbmod");
- copy(out->status,installed?"Installed package":"Included with the app");out->removable=installed;out->enabled=c.adaptive||c.gift_enabled||(extended(c)&&c.extended_content)||((xtreme2(c)||megaman(c))&&(c.weapon_cycle||c.smooth_gameplay||c.no_flicker||c.coop_enabled));return 1;
+ copy(out->status,installed?"Installed package":"Included with the app");out->removable=installed;out->enabled=c.adaptive||c.gift_enabled||(sml2(c)&&c.colorization)||(extended(c)&&c.extended_content)||((xtreme2(c)||megaman(c))&&(c.weapon_cycle||c.smooth_gameplay||c.no_flicker||c.coop_enabled));return 1;
 }
 int feature_get(void* p,int i,RecompLauncherCModFeature* out) {
  auto& c=config(p);if(!out||i<0||i>=feature_count(p))return 0;*out={};
@@ -99,6 +101,12 @@ int feature_get(void* p,int i,RecompLauncherCModFeature* out) {
   copy(out->name,"DX color");copy(out->group,"Presentation");copy(out->author,dx_author(c));copy(out->description,c.dx_package->description);
   copy(out->status,c.colorization?"Enabled on next start":"Disabled");out->enabled=c.colorization;return 1;
  }
+ if(sml2(c)&&i==1){
+  copy(out->id,"dx-color");copy(out->package_id,c.package->id);copy(out->package_version,c.package->version);copy(out->package_name,"Native enhancements");
+  copy(out->name,"DX color");copy(out->group,"Presentation");copy(out->author,author(c));
+  copy(out->description,"Use DX artwork and color with a separate in-game save. The app prepares the artwork from your original cartridge automatically. Applies on next start.");
+  copy(out->status,c.colorization?"Enabled on next start":"Original artwork and save on next start");out->enabled=c.colorization;return 1;
+ }
  if(megaman(c)&&i==3){
   copy(out->id,"no-flicker");copy(out->package_id,c.package->id);copy(out->package_version,c.package->version);copy(out->package_name,"Native enhancements");
   copy(out->name,"No sprite flicker");copy(out->group,"Presentation");copy(out->author,author(c));
@@ -107,9 +115,14 @@ int feature_get(void* p,int i,RecompLauncherCModFeature* out) {
  }
  if(extended(c)&&i){
   copy(out->id,i==1?"extended-content":"expanded-encounters");copy(out->package_id,c.package->id);copy(out->package_version,c.package->version);
-  copy(out->package_name,"Native enhancements");copy(out->name,i==1?"Extended content":"Expanded encounters");copy(out->group,"Optional content");copy(out->author,author(c));
-  copy(out->description,i==1?"Add the Extended Pokemon and moves. Uses a separate desktop save,starting from your current game.":"Find additional Pokemon in rare wild encounters. Original species remain available.");
-  out->enabled=c.extended_content&&(i==1||c.expanded_encounters);copy(out->status,out->enabled?"Enabled":i==2&&!c.extended_content?"Requires Extended content":"Disabled");out->channel=RECOMP_MOD_CHANNEL_EXPERIMENTAL;return 1;
+  const bool imported_species=!gbcllr::native_data_source_requirements(c.package_identity).empty();
+  copy(out->package_name,"Native enhancements");copy(out->name,i==1?(imported_species?"Gen 2 Pok\u00e9mon":"Extended content"):"Expanded encounters");copy(out->group,"Optional content");copy(out->author,author(c));
+  copy(out->description,i==1?(imported_species?"Add 100 Pok\u00e9mon from Crystal with Gen 1 battle rules. Uses a separate save.":"Add the Extended Pokemon and moves. Uses a separate desktop save,starting from your current game."):"Find additional Pokemon in rare wild encounters. Original species remain available.");
+  if(i==1)out->option_count=int(gbcllr::native_data_source_requirements(c.package_identity).size());
+  out->enabled=c.extended_content&&(i==1||c.expanded_encounters);
+  const auto* title=gbcllr::title_variant(c.package_identity);
+  const bool needs_source=imported_species&&title&&gbcllr::native_data_identity(title->native_data).empty();
+  copy(out->status,out->enabled?(needs_source?"Choose Crystal with Browse":"Enabled"):i==2&&!c.extended_content?"Requires Extended content":"Disabled");out->channel=RECOMP_MOD_CHANNEL_EXPERIMENTAL;return 1;
  }
  if(i==1&&(xtreme2(c)||megaman(c))){
   copy(out->id,"weapon-cycle");copy(out->package_id,c.package->id);copy(out->package_version,c.package->version);
@@ -138,10 +151,19 @@ int feature_get(void* p,int i,RecompLauncherCModFeature* out) {
  copy(out->author,author(c));
  bool sgb_gen2=gen2(c)&&(c.sgb_requested||c.sgb_current);
  copy(out->description,sgb_gen2?"DMG/SGB sessions use the original SGB view. Your widescreen choice is kept for native Color sessions.":"Fit follows the window. Unsupported scenes retain the original view.");
- copy(out->status,sgb_gen2?"Original SGB view; Color choice kept":c.adaptive?"Enabled":"Disabled");out->enabled=c.adaptive;out->option_count=(sml2(c)||oracle(c))?2:1;out->channel=RECOMP_MOD_CHANNEL_EXPERIMENTAL;return 1;
+ copy(out->status,sgb_gen2?"Original SGB view; Color choice kept":c.adaptive?"Enabled":"Disabled");out->enabled=c.adaptive;out->option_count=oracle(c)?2:1;out->channel=RECOMP_MOD_CHANNEL_EXPERIMENTAL;return 1;
 }
 int option_get(void* p,const char* package,const char* f,int i,RecompLauncherCModOption* out) {
  auto& c=config(p);if(!out||i<0)return 0;*out={};
+ if(extended_identity(c,package,f,"extended-content")){
+  auto sources=gbcllr::native_data_source_requirements(c.package_identity);
+  if(size_t(i)>=sources.size())return 0;const auto& source=sources[i];
+  copy(out->id,"source-"+std::string(source.id));copy(out->label,std::string(source.name));
+  copy(out->description,"Choose your original cartridge. The app prepares the added Pokemon automatically.");
+  auto selected=c.content_images.find(std::string(source.id));
+  if(selected!=c.content_images.end())copy(out->value,selected->second);
+  out->type=RECOMP_MOD_OPTION_TEXT;return 1;
+ }
  if(sgb_identity(c,package,f)){
   if(i>1)return 0;copy(out->id,i?"border":"colors");copy(out->label,i?"Cartridge border":"Cartridge colors");
   copy(out->description,i?"Original 256x224 SGB layout. Toggle live in an active SGB session once the cartridge has sent its border.":"Actual game-supplied SGB palettes and regions. Toggle live after the DMG/SGB session has started.");
@@ -195,6 +217,7 @@ int enable(void* p,const char* package,const char* f,int enabled) {
  if(sgb_identity(c,package,f)){c.sgb_requested=enabled!=0;return 1;}
  if(presentation_identity(package,f)){c.presentation.enabled=enabled!=0;return 1;}
  if(dx_identity(c,package,f)){c.colorization=enabled!=0;c.mod_color_saved=true;return 1;}
+ if(sml2_dx_identity(c,package,f)){c.colorization=enabled!=0;c.mod_color_saved=true;return 1;}
  if(megaman(c)&&package&&f&&c.package->id==package&&!std::strcmp(f,"no-flicker")){c.no_flicker=enabled!=0;c.mod_no_flicker_saved=true;return 1;}
  if((xtreme2(c)||megaman(c))&&package&&f&&c.package->id==package&&!std::strcmp(f,"smooth-gameplay")){c.smooth_gameplay=enabled!=0;c.mod_smooth_saved=true;return 1;}
  if(weapon_identity(c,package,f)){c.weapon_cycle=enabled!=0;c.mod_weapon_cycle_saved=true;return 1;}
@@ -205,6 +228,21 @@ int enable(void* p,const char* package,const char* f,int enabled) {
 }
 int option_set(void* p,const char* package,const char* f,const char* option,const char* v) {
  auto& c=config(p);if(!option||!v)return 0;
+ if(extended_identity(c,package,f,"extended-content")){
+  for(const auto& source:gbcllr::native_data_source_requirements(c.package_identity)){
+   if("source-"+std::string(source.id)!=option)continue;
+   try {
+    if(!*v){gbcllr::remove_native_data_source(source.id);c.content_images.erase(std::string(source.id));}
+    else {
+     gbcllr::add_native_data_source(std::filesystem::u8path(v),source.id);
+     if(!c.rom.empty())gbcllr::prepare_native_data(std::filesystem::u8path(c.rom),c.package_profile);
+     c.content_images[std::string(source.id)]=v;
+    }
+    c.persist();c.mod_error.clear();return 1;
+   }catch(const std::exception& e){c.mod_error=e.what();return 0;}
+  }
+  return 0;
+ }
  if(sgb_identity(c,package,f)){
   if(std::strcmp(v,"0")&&std::strcmp(v,"1"))return 0;
   if(!std::strcmp(option,"colors"))c.sgb_colors=!std::strcmp(v,"1");else if(!std::strcmp(option,"border"))c.sgb_border=!std::strcmp(v,"1");else return 0;return 1;
@@ -230,10 +268,16 @@ int option_set(void* p,const char* package,const char* f,const char* option,cons
  c.view_width=width;c.mod_width_saved=true;return 1;
 }
 int commit(void* p,const char* image) {
- auto& c=config(p);try {
+ auto& c=config(p);const bool session_mods=c.session_mods;try {
   desktop_stage_cartridge(c,image?image:"");
-  c.session_mods=true;c.persist();c.mod_error.clear();return 1;
- }catch(const std::exception& e){c.mod_error=e.what();return 0;}
+  c.session_mods=true;desktop_require_native_data(c); // The check reads the offline selection.
+  if(extended(c)&&c.extended_content&&!gbcllr::native_data_source_requirements(c.package_identity).empty()) {
+   const auto* title=gbcllr::title_variant(c.package_identity);
+   if(title&&gbcllr::native_data_identity(title->native_data).empty())
+    throw std::runtime_error("Open Mods > Gen 2 Pokemon and click Browse to select your original Crystal cartridge, then choose Play.");
+  }
+  c.persist();c.mod_error.clear();return 1;
+ }catch(const std::exception& e){c.session_mods=session_mods;c.mod_error=e.what();return 0;}
 }
 int commit_netplay(void* p,const char* image) {auto& c=config(p);try {desktop_stage_cartridge(c,image?image:"");}catch(const std::exception& e){c.mod_error=e.what();return 0;}if(c.sgb_requested){c.mod_error="SGB compatibility sessions are available in offline play only. Disable SGB for the next start before linked play.";return 0;}if(extended(c)&&c.extended_content){c.mod_error="Extended content is not yet available for linked play.";return 0;}if(c.gift_enabled){c.mod_error="Native gifts are available in offline play only. Unqueue the gift before linked play.";return 0;}c.session_mods=xtreme2(c)&&c.coop_enabled;return 1;}
 int install(void* p,const char* path) {
@@ -298,3 +342,18 @@ RecompLauncherCModProvider desktop_mod_provider(DesktopConfig& c) {
  p.commit=commit;p.commit_netplay=commit_netplay;p.install_archive=install;p.remove_package=remove;p.last_error=error;
  p.archive_extension=".gbmod";p.archive_description="Native enhancement package";return p;
 }
+DesktopSourcePickers::DesktopSourcePickers(DesktopConfig& c,const RecompLauncherCModProvider& provider):provider_(&provider) {
+ if(!c.package)return;
+ for(const auto& source:gbcllr::native_data_source_requirements(c.package_identity)){
+  RecompLauncherCModTextPathV1 metadata{};
+  copy(metadata.filter_description,"Original Game Boy cartridge");metadata.pattern_count=4;
+  copy(metadata.patterns[0],"*.gbc");copy(metadata.patterns[1],"*.gb");
+  copy(metadata.patterns[2],"*.rom");copy(metadata.patterns[3],"*.bin");
+  auto option="source-"+std::string(source.id);
+  if(!recomp_launcher_register_mod_text_path_v1(provider_,c.package->id.c_str(),"extended-content",option.c_str(),&metadata)){
+   recomp_launcher_unregister_mod_text_paths(provider_);
+   throw std::runtime_error("Cannot prepare the content cartridge picker.");
+  }
+ }
+}
+DesktopSourcePickers::~DesktopSourcePickers(){recomp_launcher_unregister_mod_text_paths(provider_);}

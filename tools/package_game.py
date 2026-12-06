@@ -1,7 +1,7 @@
 """Build and package one title; players supply their original cartridge in the launcher.
 
 Default: build optimized source from default branches and create one release ZIP.
---review stages a quick candidate directory for owner review, without a release ZIP.
+--review stages a candidate directory for owner review, without a release ZIP.
 """
 import argparse
 import hashlib
@@ -44,13 +44,12 @@ def mingw_dependencies(executable, destination):
 def package(args):
     if args.execution != 'HLE':
         raise ValueError('Player packages use the HLE build selection')
-    if args.review:
-        args.quality = 'quick'
-    elif args.quality != 'optimized':
+    if not args.review and args.quality != 'optimized':
         raise ValueError('A release package requires the optimized build setting')
     build_dir, data, inputs, record = title.build(args)
     cache = dict(re.findall(r'^([^/#:\n]+):[^=\n]+=(.*)$', (build_dir / 'CMakeCache.txt').read_text(), re.MULTILINE))
-    if not args.review and (cache.get('CMAKE_BUILD_TYPE') != 'Release' or cache.get('GBCLLR_HEADROOM_COUNTERS') != 'OFF'):
+    if not args.review and (cache.get('CMAKE_BUILD_TYPE') != 'Release' or cache.get('GBCLLR_HEADROOM_COUNTERS') != 'OFF'
+                            or cache.get('GBCLLR_DESKTOP_REVIEW') != 'OFF'):
         raise ValueError('Release packaging refuses a quick or instrumented build tree')
     if any(cache.get(key) for key in ('GBCLLR_SML2_COLOR_DATA', 'GBCLLR_MM12_DX_DATA',
                                     'GBCLLR_MM34_DX_DATA', 'GBCLLR_MM5_DX_DATA', 'GBCLLR_GEN1_EXTENDED_DATA')):
@@ -69,6 +68,14 @@ def package(args):
             mingw_dependencies(crypto, root)
     # Only staged presentation assets and textual native mod plans are shipped.
     asset_root = build_dir / 'assets'
+    if any(game.get('native_data') for game in data['games'].values()):
+        if not (build_dir/'native-data').is_dir():raise ValueError('Missing application game-data preparation runtime')
+        staged=build_dir/'native-data'
+        inventory=json.loads((staged/'files.json').read_text(encoding='utf-8'))
+        for relative,expected in inventory.items():
+            source=(staged/relative).resolve()
+            if not source.is_relative_to(staged.resolve()) or digest(source)!=expected:raise ValueError('Application data runtime differs: '+relative)
+            target=root/'native-data'/relative;target.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(source,target)
     if asset_root.exists():
         for path in sorted(asset_root.rglob('*')):
             if path.is_file() and path.suffix.lower() in ('.tga', '.png', '.jpg', '.gbmod', '.ttf', '.otf', '.ini', '.txt'):
@@ -101,7 +108,7 @@ def package(args):
         stage_notices(root, cache)
     (root / 'README.txt').write_text(
         data.get('name', data['games'][data['default']]['title']) + '\n\n'
-        + ('Development review build (quick quality).\n\n' if args.review else '')
+        + (f'Review build ({args.quality} quality).\n\n' if args.review else '')
         +
         'Open ' + exe.name + '. Select your original cartridge when asked, then choose Play.\n'
         'The launcher remembers your cartridge and keeps game progress in your user profile.\n'

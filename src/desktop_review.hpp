@@ -10,7 +10,7 @@
 #include <stdexcept>
 #include <utility>
 
-#if GBCLLR_DEVELOPMENT
+#if GBCLLR_DEVELOPMENT || GBCLLR_DESKTOP_REVIEW
 #include <diagnostics_server.h>
 class DesktopReview {
     std::filesystem::path root;

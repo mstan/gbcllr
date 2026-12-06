@@ -13,7 +13,7 @@
 #define GBCLLR_MM12_DX_ASSET_ID ""
 #endif
 #if GBCLLR_MM12_DX_ASSETS
-#include "mm12_dx_data.hpp"
+#include "mm1_runtime_data.hpp"
 #endif
 namespace gbcllr {
 struct Mm1NativeMods::Impl {
@@ -211,18 +211,18 @@ struct Mm1NativeMods::Impl {
  void style_colors(const ModContext& c,bool tick){
 #if GBCLLR_MM12_DX_ASSETS
   if(!color||!c.ppu)return;
-  if(s.resource_style>=3){bool credits=s.resource_style==4;auto mode=credits?mm12_dx::mm1_credits_fade_modes[c.ppu->bgp]:mm12_dx::mm1_ship_fade_modes[c.ppu->bgp];const uint8_t* palette=s.background_buffer+(mode<3?mode*64:192);
-   if(mode==3)palette=mm12_dx::mm1_boss_fixed_background_palettes;else if(mode==4)palette=credits?mm12_dx::mm1_credits_background_palettes+4*64:mm12_dx::mm1_boss_fixed_background_palettes+64;else if(mode==15)palette=mm12_dx::mm1_ship_background_palettes+5*64;else if(credits&&mode==14)palette=mm12_dx::mm1_credits_background_palettes+6*64;std::copy_n(palette,64,s.background_palettes);
+  if(s.resource_style>=3){bool credits=s.resource_style==4;auto mode=credits?mm12_dx::mm1_credits_fade_modes.data()[c.ppu->bgp]:mm12_dx::mm1_ship_fade_modes.data()[c.ppu->bgp];const uint8_t* palette=s.background_buffer+(mode<3?mode*64:192);
+   if(mode==3)palette=mm12_dx::mm1_boss_fixed_background_palettes.data();else if(mode==4)palette=credits?mm12_dx::mm1_credits_background_palettes.data()+4*64:mm12_dx::mm1_boss_fixed_background_palettes.data()+64;else if(mode==15)palette=mm12_dx::mm1_ship_background_palettes.data()+5*64;else if(credits&&mode==14)palette=mm12_dx::mm1_credits_background_palettes.data()+6*64;std::copy_n(palette,64,s.background_palettes);
   }
-  if(s.palette_active){auto weapon=std::min(10u,unsigned(peek(c,0xdfa0)));std::copy_n(data.weapon_pal.data()+weapon*8,8,s.object_palettes);if(weapon==6)std::copy_n(mm12_dx::mm1_weapon6_colors+mm12_dx::mm1_weapon6_color_offsets[c.ppu->obp0],8,s.object_palettes);}
+  if(s.palette_active){auto weapon=std::min(10u,unsigned(peek(c,0xdfa0)));std::copy_n(data.weapon_pal.data()+weapon*8,8,s.object_palettes);if(weapon==6)std::copy_n(mm12_dx::mm1_weapon6_colors.data()+mm12_dx::mm1_weapon6_color_offsets.data()[c.ppu->obp0],8,s.object_palettes);}
   if(s.resource_style>0&&s.resource_style<3&&s.palette_active&&(s.fixed_scene==0||s.fixed_scene==3)){
-   auto mode=mm12_dx::mm1_boss_fade_modes[(s.resource_style-1)*256+c.ppu->bgp];const uint8_t* palette=s.background_buffer+(mode<3?mode*64:192);
-   if(mode==3||mode==4||mode==5)palette=mm12_dx::mm1_boss_fixed_background_palettes+(mode-3)*64;
+   auto mode=mm12_dx::mm1_boss_fade_modes.data()[(s.resource_style-1)*256+c.ppu->bgp];const uint8_t* palette=s.background_buffer+(mode<3?mode*64:192);
+   if(mode==3||mode==4||mode==5)palette=mm12_dx::mm1_boss_fixed_background_palettes.data()+(mode-3)*64;
    std::copy_n(palette,48,s.background_palettes);
    if(s.resource_style==1&&(mode==0||mode==4||mode==5))std::fill_n(s.object_attributes+256+0x8b,11,mode==0?3:mode==4?4:5);
   }
   if(tick&&s.palette_active&&(c.ppu->lcdc&128)){
-   auto delay=mm12_dx::mm1_stage_animation_delays[s.palette_profile];if(delay){if(delay<s.palette_delay){s.palette_delay=0;s.palette_phase=(s.palette_phase+1)&7;std::copy_n(mm12_dx::mm1_stage_animation_palettes+s.palette_profile*128+s.palette_phase*16,16,s.background_palettes+32);}else ++s.palette_delay;}
+   auto delay=mm12_dx::mm1_stage_animation_delays.data()[s.palette_profile];if(delay){if(delay<s.palette_delay){s.palette_delay=0;s.palette_phase=(s.palette_phase+1)&7;std::copy_n(mm12_dx::mm1_stage_animation_palettes.data()+s.palette_profile*128+s.palette_phase*16,16,s.background_palettes+32);}else ++s.palette_delay;}
   }
 #else
   (void)c;(void)tick;
@@ -232,15 +232,15 @@ struct Mm1NativeMods::Impl {
 #if GBCLLR_MM12_DX_ASSETS
   if(!color||kind>=62)return;
   unsigned key=(peek(c,0xdfc8)?64:0)+kind,start=peek(c,0xc3b3);
-  for(unsigned n=0;n<std::size(mm12_dx::mm1_resource_records);n+=5){
-   const auto* record=mm12_dx::mm1_resource_records+n;if(record[0]!=key)continue;
+  for(unsigned n=0;n<mm12_dx::mm1_resource_records.size();n+=5){
+   const auto* record=mm12_dx::mm1_resource_records.data()+n;if(record[0]!=key)continue;
    for(unsigned plane=0;plane<2;plane++){
     unsigned at=record[1+plane*2],count=std::min<unsigned>(record[2+plane*2],256-start);
-    if(at+count<=std::size(mm12_dx::mm1_resource_attributes))std::copy_n(mm12_dx::mm1_resource_attributes+at,count,s.object_attributes+plane*256+start);
+    if(at+count<=mm12_dx::mm1_resource_attributes.size())std::copy_n(mm12_dx::mm1_resource_attributes.data()+at,count,s.object_attributes+plane*256+start);
    }
    break;
   }
-  for(unsigned n=0;n<std::size(mm12_dx::mm1_boss_style_records);n+=5){const auto* record=mm12_dx::mm1_boss_style_records+n;if(record[0]!=kind)continue;auto* source=mm12_dx::mm1_boss_style_data+record[4];auto offset=record[2],count=record[3];
+  for(unsigned n=0;n<mm12_dx::mm1_boss_style_records.size();n+=5){const auto* record=mm12_dx::mm1_boss_style_records.data()+n;if(record[0]!=kind)continue;auto* source=mm12_dx::mm1_boss_style_data.data()+record[4];auto offset=record[2],count=record[3];
    switch(record[1]){case 0:std::copy_n(source,count,s.object_attributes+offset);break;case 1:std::copy_n(source,count,s.face_index+offset);break;case 2:std::copy_n(source,count,s.face_records+offset);break;case 3:std::copy_n(source,count,s.object_palettes+offset);break;case 4:std::copy_n(source,count,s.background_buffer+offset);break;case 5:std::copy_n(source,count,s.background_attributes+offset);break;}
   }
   if(kind==48)s.resource_style=1;else if(kind==56)s.resource_style=2;
@@ -265,25 +265,25 @@ struct Mm1NativeMods::Impl {
    // Authored17:7036 preserves the prior OBJ palettes/attributes unless
    // existing OBJ color14 has the explicit FD discriminator.
    auto special=s.ship_special!=0;
-   if(special)std::copy_n(mm12_dx::mm1_ship_object_attributes,512,s.fixed_credits_attributes);else std::copy_n(s.object_attributes,512,s.fixed_credits_attributes);
+   if(special)std::copy_n(mm12_dx::mm1_ship_object_attributes.data(),512,s.fixed_credits_attributes);else std::copy_n(s.object_attributes,512,s.fixed_credits_attributes);
   }
   if(s.fixed_kind==5){
    // Authored15:4E00 updates each native OBP plane only while role4C
    // selects mode4. Preserve the previous attributes through other fades.
-   const auto& r=s.display_raster[0];if(mm12_dx::mm1_credits_fade_modes[r.bgp]==4)for(unsigned plane=0;plane<2;plane++){
-    unsigned mode=mm12_dx::mm1_credits_object_modes[plane*256+r.obp[plane]];auto* at=s.credits_attributes+plane*256;
-    if(!mode)std::copy_n(mm12_dx::mm1_credits_object_attributes,256,at);else if(mode<4)std::fill_n(at,256,mode==1?6:mode==2?3:7);
+   const auto& r=s.display_raster[0];if(mm12_dx::mm1_credits_fade_modes.data()[r.bgp]==4)for(unsigned plane=0;plane<2;plane++){
+    unsigned mode=mm12_dx::mm1_credits_object_modes.data()[plane*256+r.obp[plane]];auto* at=s.credits_attributes+plane*256;
+    if(!mode)std::copy_n(mm12_dx::mm1_credits_object_attributes.data(),256,at);else if(mode<4)std::fill_n(at,256,mode==1?6:mode==2?3:7);
    }
    std::copy_n(s.credits_attributes,512,s.fixed_credits_attributes);
   }
-  if(s.fixed_kind==1){for(unsigned cell=0;cell<1024;cell++)if(s.fixed_vram[0x1800+cell]==mm12_dx::mm1_title_original_map[cell])s.fixed_vram[0x1800+cell]=mm12_dx::mm1_title_map[cell];}
-  else if(s.fixed_kind==2||s.fixed_kind==10){for(unsigned cell=0;cell<2048;cell++)if(s.fixed_vram[0x1800+cell]==mm12_dx::mm1_select_original_map[cell])s.fixed_vram[0x1800+cell]=mm12_dx::mm1_select_map[cell];}
-  else if(s.fixed_kind==4){for(unsigned cell=0;cell<1024;cell++)if(s.fixed_vram[0x1800+cell]==mm12_dx::mm1_password_original_map[cell])s.fixed_vram[0x1800+cell]=mm12_dx::mm1_password_map[cell];}
+  if(s.fixed_kind==1){for(unsigned cell=0;cell<1024;cell++)if(s.fixed_vram[0x1800+cell]==mm12_dx::mm1_title_original_map.data()[cell])s.fixed_vram[0x1800+cell]=mm12_dx::mm1_title_map.data()[cell];}
+  else if(s.fixed_kind==2||s.fixed_kind==10){for(unsigned cell=0;cell<2048;cell++)if(s.fixed_vram[0x1800+cell]==mm12_dx::mm1_select_original_map.data()[cell])s.fixed_vram[0x1800+cell]=mm12_dx::mm1_select_map.data()[cell];}
+  else if(s.fixed_kind==4){for(unsigned cell=0;cell<1024;cell++)if(s.fixed_vram[0x1800+cell]==mm12_dx::mm1_password_original_map.data()[cell])s.fixed_vram[0x1800+cell]=mm12_dx::mm1_password_map.data()[cell];}
   else if(s.fixed_kind==3){
    // Author5E06/5E11 changes the native menu blank glyph70 to73. Keep
    // every native energy/name update and replace only that finite glyph.
    for(unsigned cell=0;cell<512;cell++)if(s.fixed_vram[0x1c00+cell]==0x70)s.fixed_vram[0x1c00+cell]=0x73;
-   for(unsigned row=0;row<2;row++)for(unsigned x=0;x<2;x++)s.fixed_vram[0x1c05+row*32+x]=mm12_dx::mm1_hud_icons[s.fixed_weapon*6+row*2+x];
+   for(unsigned row=0;row<2;row++)for(unsigned x=0;x<2;x++)s.fixed_vram[0x1c05+row*32+x]=mm12_dx::mm1_hud_icons.data()[s.fixed_weapon*6+row*2+x];
   }
 #endif
  }
@@ -295,24 +295,24 @@ struct Mm1NativeMods::Impl {
    const auto& raster=s.display_raster[y];bool window=(raster.lcdc&32)&&y>=s.fixed_wy&&x+7>=s.fixed_wx;
    unsigned wx=window?x+7-s.fixed_wx:(x+raster.scx)&255,wy=window?y-s.fixed_wy:(y+raster.scy)&255;
    unsigned cell=(wy>>3)*32+(wx>>3),map=window?((raster.lcdc&64)?0x1c00:0x1800):((raster.lcdc&8)?0x1c00:0x1800),tile=s.fixed_vram[map+cell];
-   unsigned attr=s.fixed_kind==1?(map==0x1800?mm12_dx::mm1_title_attributes[cell]:0):(s.fixed_kind==2||s.fixed_kind==4||s.fixed_kind==8||s.fixed_kind==10)?mm12_dx::mm1_select_attributes[tile]:s.background_attributes[tile];
+   unsigned attr=s.fixed_kind==1?(map==0x1800?mm12_dx::mm1_title_attributes.data()[cell]:0):(s.fixed_kind==2||s.fixed_kind==4||s.fixed_kind==8||s.fixed_kind==10)?mm12_dx::mm1_select_attributes.data()[tile]:s.background_attributes[tile];
    if(s.fixed_kind==11)attr=map==0x1800&&cell<768?7:0;
-   if(s.fixed_kind==9)attr=map==0x1800&&cell<768?mm12_dx::mm1_fortress_background_attributes[cell]:0;
+   if(s.fixed_kind==9)attr=map==0x1800&&cell<768?mm12_dx::mm1_fortress_background_attributes.data()[cell]:0;
    if(s.fixed_kind==10&&((map==0x1800&&cell<256)||(map==0x1c00&&cell>=32&&cell<512)))attr=4;
-   if(s.fixed_kind==7)attr=map==0x1800&&cell<768?mm12_dx::mm1_getweapon_background_attributes[cell]:0;
-   if(s.fixed_kind==6)attr=map==0x1800&&cell<768?mm12_dx::mm1_ship_background_attributes[cell]:0;
-   if(s.fixed_kind==5)attr=mm12_dx::mm1_credits_background_attributes[tile];
+   if(s.fixed_kind==7)attr=map==0x1800&&cell<768?mm12_dx::mm1_getweapon_background_attributes.data()[cell]:0;
+   if(s.fixed_kind==6)attr=map==0x1800&&cell<768?mm12_dx::mm1_ship_background_attributes.data()[cell]:0;
+   if(s.fixed_kind==5)attr=mm12_dx::mm1_credits_background_attributes.data()[tile];
    if((s.fixed_kind==3||s.fixed_kind==12)&&map==0x1c00&&cell<512){attr=7;if(cell<5||(cell>=32&&cell<37)||cell==12||cell==13)attr=6;if(cell==5||cell==6||cell==37||cell==38)attr=14;}
    if(s.fixed_kind==12&&map==0x1c00&&cell<64){unsigned column=cell&31;
     if(tile==0x70)tile=0x73;
-    if(column==5||column==6)tile=mm12_dx::mm1_hud_icons[s.fixed_weapon*6+(cell/32)*2+column-5];
+    if(column==5||column==6)tile=mm12_dx::mm1_hud_icons.data()[s.fixed_weapon*6+(cell/32)*2+column-5];
    }
    unsigned at=(raster.lcdc&16)?tile*16:unsigned(0x1000+int8_t(tile)*16),row=(wy&7)*2,bit=7-(wx&7);
    const uint8_t* image=(attr&8)?data.extra.data()+at:s.fixed_vram+at;
    unsigned ink=((image[row]>>bit)&1)|(((image[row+1]>>bit)&1)<<1);background[y*160+x]=uint8_t(ink);
    // The weapon gauge uses its zero-background palette. The portrait's
    // helmet shares slot6 but must retain its white eye/background color.
-   bool header=(s.fixed_kind==3||s.fixed_kind==12)&&map==0x1c00&&(attr&7)==6&&cell<64&&(cell&31)<5;pixels[y*160+x]=header?rgb(mm12_dx::mm1_hud_weapon_palettes,s.fixed_weapon*8,ink,0xe4):rgb(s.fixed_background_palettes,(attr&7)*8,ink,s.fixed_kind==12?raster.bgp:0xe4);
+   bool header=(s.fixed_kind==3||s.fixed_kind==12)&&map==0x1c00&&(attr&7)==6&&cell<64&&(cell&31)<5;pixels[y*160+x]=header?rgb(mm12_dx::mm1_hud_weapon_palettes.values,s.fixed_weapon*8,ink,0xe4):rgb(s.fixed_background_palettes,(attr&7)*8,ink,s.fixed_kind==12?raster.bgp:0xe4);
   }
   auto draw=[&](int ox,int oy,unsigned tile,uint8_t attr,const uint8_t* image,unsigned palette){
    for(int yy=0;yy<16;yy++){int y=oy+yy;if(y<0||y>=144)continue;const auto& raster=s.display_raster[y];unsigned height=(raster.lcdc&4)?16:8;if(!(raster.lcdc&2)||unsigned(yy)>=height)continue;unsigned row=unsigned((attr&64)?int(height)-1-yy:yy)*2;const uint8_t* tiles=image-((height==16)?(tile&1)*16:0);
@@ -322,11 +322,11 @@ struct Mm1NativeMods::Impl {
   // Author3C00 fills free OAM tail slots with faces, below every native base
   // piece. Later face allocations have earlier OAM slots. Preserve that order
   // independently of the original40-object capacity.
-  if(s.fixed_kind==2||s.fixed_kind==3||s.fixed_kind==5||s.fixed_kind==8||s.fixed_kind==10||s.fixed_kind==11||s.fixed_kind==12)for(unsigned n=0;n<40;n++){const auto* object=s.fixed_oam+n*4;const auto* indices=(s.fixed_kind==3||s.fixed_kind==12)?s.face_index:s.fixed_kind==5?mm12_dx::mm1_credits_face_index:mm12_dx::mm1_select_face_index;const auto* records=(s.fixed_kind==3||s.fixed_kind==12)?s.face_records:s.fixed_kind==5?mm12_dx::mm1_credits_face_records:mm12_dx::mm1_select_face_records;unsigned at=indices[object[2]];
+  if(s.fixed_kind==2||s.fixed_kind==3||s.fixed_kind==5||s.fixed_kind==8||s.fixed_kind==10||s.fixed_kind==11||s.fixed_kind==12)for(unsigned n=0;n<40;n++){const auto* object=s.fixed_oam+n*4;const auto* indices=(s.fixed_kind==3||s.fixed_kind==12)?s.face_index:s.fixed_kind==5?mm12_dx::mm1_credits_face_index.data():mm12_dx::mm1_select_face_index.data();const auto* records=(s.fixed_kind==3||s.fixed_kind==12)?s.face_records:s.fixed_kind==5?mm12_dx::mm1_credits_face_records.data():mm12_dx::mm1_select_face_records.data();unsigned at=indices[object[2]];
    if(at&&at+2<256){const auto* face=records+at;unsigned image=face[2];if(image*16+16<=data.extra.size())draw(int(object[1])-8+((object[3]&32)?16-int8_t(face[1]):int8_t(face[1])-16),int(object[0])-16+int8_t(face[0]),image,uint8_t(object[3]|8),data.extra.data()+image*16,1);}
   }
   // Authored CGB order keeps the actual cursor/star/head base OAM.
-  for(unsigned n=40;n-->0;){const auto* object=s.fixed_oam+n*4;int ox=int(object[1])-8,oy=int(object[0])-16;unsigned tile=object[2],palette=s.fixed_kind==1?0:mm12_dx::mm1_select_object_attributes[((object[3]&16)?256:0)+tile]&7;
+  for(unsigned n=40;n-->0;){const auto* object=s.fixed_oam+n*4;int ox=int(object[1])-8,oy=int(object[0])-16;unsigned tile=object[2],palette=s.fixed_kind==1?0:mm12_dx::mm1_select_object_attributes.data()[((object[3]&16)?256:0)+tile]&7;
    if(s.fixed_kind==3||s.fixed_kind==12)palette=s.object_attributes[((object[3]&16)?256:0)+tile]&7;if((s.fixed_kind==2||s.fixed_kind==4||s.fixed_kind==8||s.fixed_kind==10||s.fixed_kind==11)&&!tile)palette=((s.display_raster[0].obp[0]&8)?((s.display_raster[0].obp[0]&128)?6:7):0);if(s.fixed_kind==8&&tile)palette=1;if(s.fixed_kind==9||s.fixed_kind==11)palette=s.fixed_credits_attributes[((object[3]&16)?256:0)+tile]&7;if(s.fixed_kind==5||s.fixed_kind==6)palette=s.fixed_credits_attributes[((object[3]&16)?256:0)+tile]&7;draw(ox,oy,tile,object[3],s.fixed_vram+tile*16,palette);
   }
   return {160,false,pixels};
@@ -350,7 +350,7 @@ Mm1NativeMods::Mm1NativeMods(std::span<const NativeFeature> features,bool):impl_
 #endif
  for(const auto& f:features){
   if(f.plugin=="gbcllr.mm1.adaptive-view"){impl_->requested=f.view_width;impl_->width=f.view_width<0?256:f.view_width;impl_->flicker=f.no_flicker;impl_->smooth=f.smooth_gameplay;impl_->cycling=f.weapon_cycle;}
-  if(f.colorization&&f.asset_input!=GBCLLR_MM12_DX_ASSET_ID)throw std::runtime_error("Mega Man I DX presentation asset pin mismatch");
+  if(f.colorization&&f.asset_input!=native_data_identity("mm1-dx"))throw std::runtime_error("Mega Man I DX presentation asset pin mismatch");
   impl_->color|=f.colorization;
  }
  if(impl_->color&&impl_->data.records.empty())throw std::runtime_error("Mega Man I DX requires its pinned native presentation assets");
@@ -399,18 +399,18 @@ void Mm1NativeMods::instruction(ModContext& c,std::span<uint16_t,6> cpu,std::spa
  auto& p=*impl_;auto& s=p.s;unsigned pc=cpu[5];
 #if GBCLLR_MM12_DX_ASSETS
  if(p.color){
-  if(c.rom_bank==1&&pc==0x60af){std::copy_n(mm12_dx::mm1_title_object_palettes,64,s.object_palettes);std::copy_n(mm12_dx::mm1_title_palettes,64,s.background_palettes);p.load_background(mm12_dx::mm1_title_palettes);}
-  if(pc==0x1afc||(c.rom_bank==1&&pc==0x64dd)||(c.rom_bank==12&&(pc==0x69da||pc==0x698c))){if(s.background_buffer[0]!=0x92)p.load_background(mm12_dx::mm1_select_palettes);s.resource_style=3;if(pc==0x1afc)std::copy_n(mm12_dx::mm1_select_palettes,64,s.background_palettes);}
-  if(c.rom_bank==1&&pc==0x62d1){p.load_background(mm12_dx::mm1_getweapon_background_palettes);s.resource_style=3;}
+  if(c.rom_bank==1&&pc==0x60af){std::copy_n(mm12_dx::mm1_title_object_palettes.data(),64,s.object_palettes);std::copy_n(mm12_dx::mm1_title_palettes.data(),64,s.background_palettes);p.load_background(mm12_dx::mm1_title_palettes.values);}
+  if(pc==0x1afc||(c.rom_bank==1&&pc==0x64dd)||(c.rom_bank==12&&(pc==0x69da||pc==0x698c))){if(s.background_buffer[0]!=0x92)p.load_background(mm12_dx::mm1_select_palettes.values);s.resource_style=3;if(pc==0x1afc)std::copy_n(mm12_dx::mm1_select_palettes.data(),64,s.background_palettes);}
+  if(c.rom_bank==1&&pc==0x62d1){p.load_background(mm12_dx::mm1_getweapon_background_palettes.values);s.resource_style=3;}
 
-  if(pc==0x1afc||(c.rom_bank==1&&pc==0x64dd)||(c.rom_bank==12&&(pc==0x69da||pc==0x698c))){std::copy_n(mm12_dx::mm1_select_object_palettes,64,s.object_palettes);if(pc==0x1afc)std::copy_n(mm12_dx::mm1_select_object_attributes,512,s.object_attributes);}
+  if(pc==0x1afc||(c.rom_bank==1&&pc==0x64dd)||(c.rom_bank==12&&(pc==0x69da||pc==0x698c))){std::copy_n(mm12_dx::mm1_select_object_palettes.data(),64,s.object_palettes);if(pc==0x1afc)std::copy_n(mm12_dx::mm1_select_object_attributes.data(),512,s.object_attributes);}
   if(c.rom_bank==11&&pc==0x4538)std::fill_n(s.object_attributes+1,511,1);
   if(c.rom_bank==11&&pc==0x4b00)for(unsigned plane=0;plane<2;plane++)std::fill_n(s.object_attributes+plane*256+0x43,7,3);
-  if(c.rom_bank==11&&pc==0x460b){std::copy_n(mm12_dx::mm1_first_castle_object_palettes,64,s.object_palettes);std::copy_n(mm12_dx::mm1_fortress_background_palettes,64,s.background_palettes);p.load_background(mm12_dx::mm1_fortress_background_palettes);s.resource_style=3;}
+  if(c.rom_bank==11&&pc==0x460b){std::copy_n(mm12_dx::mm1_first_castle_object_palettes.data(),64,s.object_palettes);std::copy_n(mm12_dx::mm1_fortress_background_palettes.data(),64,s.background_palettes);p.load_background(mm12_dx::mm1_fortress_background_palettes.values);s.resource_style=3;}
 
-  if(pc==0x2245){std::copy_n(mm12_dx::mm1_fortress_object_palettes,64,s.object_palettes);p.load_background(mm12_dx::mm1_fortress_background_palettes);}
-  if(pc==0x227a){p.load_background(mm12_dx::mm1_ship_background_palettes);s.resource_style=3;s.ship_special=uint8_t(s.object_palettes[28]==0xfd);if(s.ship_special){std::copy_n(mm12_dx::mm1_ship_object_palettes,64,s.object_palettes);std::copy_n(mm12_dx::mm1_ship_object_attributes,512,s.object_attributes);}}
-  if(c.rom_bank==14&&pc==0x4b2f){std::copy_n(mm12_dx::mm1_credits_object_palettes,64,s.object_palettes);p.load_background(mm12_dx::mm1_credits_background_palettes);s.resource_style=4;}
+  if(pc==0x2245){std::copy_n(mm12_dx::mm1_fortress_object_palettes.data(),64,s.object_palettes);p.load_background(mm12_dx::mm1_fortress_background_palettes.values);}
+  if(pc==0x227a){p.load_background(mm12_dx::mm1_ship_background_palettes.values);s.resource_style=3;s.ship_special=uint8_t(s.object_palettes[28]==0xfd);if(s.ship_special){std::copy_n(mm12_dx::mm1_ship_object_palettes.data(),64,s.object_palettes);std::copy_n(mm12_dx::mm1_ship_object_attributes.data(),512,s.object_attributes);}}
+  if(c.rom_bank==14&&pc==0x4b2f){std::copy_n(mm12_dx::mm1_credits_object_palettes.data(),64,s.object_palettes);p.load_background(mm12_dx::mm1_credits_background_palettes.values);s.resource_style=4;}
  }
 #endif
  if(c.rom_bank==11&&pc==0x4b00){s.gameplay=0;s.pending=0;s.fixed_scene=p.color?11:0;s.fixed_valid=0;s.frame.valid=s.dma.valid=s.display.valid=0;s.count=0;}
@@ -582,10 +582,10 @@ ModView Mm1NativeMods::render(ModContext& c,std::span<const uint32_t> native){
    unsigned row=unsigned(y-128),column=x/8,tile=f.vram[0x1c00+(row/8)*32+column],palette=column==12||column==13?(row<8?6:7):7;
    bool weapon=column<5||column==5||column==6;bool alternate=column==5||column==6;
    if(tile==0x70)tile=0x73;
-   if(alternate)tile=mm12_dx::mm1_hud_icons[f.weapon*6+(row/8)*2+column-5];
+   if(alternate)tile=mm12_dx::mm1_hud_icons.data()[f.weapon*6+(row/8)*2+column-5];
    unsigned at=0x1000+tile*16,line=(row&7)*2,bit=7-(x&7);const auto* image=alternate?p.data.extra.data()+at:f.vram+at;
    unsigned ink=((image[line]>>bit)&1)|(((image[line+1]>>bit)&1)<<1);
-   p.pixels[y*width+hudx+x]=weapon?p.rgb(mm12_dx::mm1_hud_weapon_palettes,f.weapon*8,ink,0xe4):p.rgb(f.dx_background,palette*8,ink,0xe4);
+   p.pixels[y*width+hudx+x]=weapon?p.rgb(mm12_dx::mm1_hud_weapon_palettes.values,f.weapon*8,ink,0xe4):p.rgb(f.dx_background,palette*8,ink,0xe4);
   }
  }
 #endif
@@ -606,7 +606,7 @@ ModView Mm1NativeMods::render(ModContext& c,std::span<const uint32_t> native){
     unsigned pal=(s.attr>>4)&1;
     p.pixels[yy*width+xx]=p.color?(s.color&7?p.rgb(f.dx_objects,(s.color&7)*8,color,0xe4):p.rgb(
 #if GBCLLR_MM12_DX_ASSETS
-      f.weapon==6?std::span<const uint8_t>(mm12_dx::mm1_weapon6_colors):p.data.weapon_pal,f.weapon==6?mm12_dx::mm1_weapon6_color_offsets[raster.obp[0]]:f.weapon*8,
+      f.weapon==6?std::span<const uint8_t>(mm12_dx::mm1_weapon6_colors.values):p.data.weapon_pal,f.weapon==6?mm12_dx::mm1_weapon6_color_offsets.data()[raster.obp[0]]:f.weapon*8,
 #else
       p.data.weapon_pal,f.weapon*8,
 #endif

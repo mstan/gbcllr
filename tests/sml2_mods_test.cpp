@@ -11,7 +11,7 @@ static void check(bool v,const char* m){if(!v)throw std::runtime_error(m);}
 template<class F>static void rejects(F f,const char* m){bool caught=false;try{f();}catch(const std::exception&){caught=true;}check(caught,m);}
 int main(int argc,char**argv){try{
  using namespace gbcllr;check(argc==2||(argc==3&&std::string(argv[2])=="--no-assets"),"SML2 package fixture required");bool assets=argc==2;
- const std::string sha="42045a1642f77b568534ab85b9db93c8a33d2b95c38ae84c987f497e8d52f97f";
+ const std::string sha="5450dce1bd0c073964c374b5b5b5729dce8d00f2e807892c34af32b8bce1392e"; // Original English V1.0.
  check(detail::sml2_window_address(0x1c00,-1,-1)==0x1fff&&detail::sml2_window_address(0x1800,256,256)==0x1800&&detail::sml2_window_address(0x1c00,4096,399)==0x1e20,"SML2 window did not wrap both32-tile coordinates");
  auto package=read_mod_package(argv[1],sha);check(package.default_enabled&&package.feature.view_width==-1&&package.feature.colorization,"SML2 fresh Fit/default contract");
  std::array feature{package.feature};feature[0].colorization=false;
@@ -82,26 +82,26 @@ int main(int argc,char**argv){try{
  c.instruction_pc=0;check(a.read(c,0xaf0b,0x60)==0x60,"SML2 data read received an unrelated override");
  // ROM0 remains fixed while the MBC-selected bank changes. Only the
  // horizontal CP operand may extend a live projectile's world boundary.
- rom[0x3281]=0xfe;rom[0x3282]=0xc0;c.rom_bank=3;c.instruction_pc=0x3281;c.pc=0x3283;c.hl=0xa885;eram[0x880]=1;
+ rom[0x327e]=0xfe;rom[0x327f]=0xc0;c.rom_bank=3;c.instruction_pc=0x327e;c.pc=0x3280;c.hl=0xa885;eram[0x880]=1;
  auto fire_x=[&](int x){eram[0x883]=uint8_t(x);eram[0x884]=uint8_t(x>>8);eram[0x25f]=uint8_t(x);};
- fire_x(368);check(a.read(c,0x3282,0xc0)==0xd0,"SML2 projectile died inside the wide view");
- check(a.read(c,0x3281,0xfe)==0xfe,"SML2 projectile hook changed an opcode fetch");
+ fire_x(368);check(a.read(c,0x327f,0xc0)==0xd0,"SML2 projectile died inside the wide view");
+ check(a.read(c,0x327e,0xfe)==0xfe,"SML2 projectile hook changed an opcode fetch");
  check(a.read(c,0x3293,0xc0)==0xc0,"SML2 projectile hook changed the vertical boundary");
- c.hl=0xa886;check(a.read(c,0x3282,0xc0)==0xc0,"SML2 projectile accepted an unrelated slot");c.hl=0xa885;
- rom[0x3281]=0;check(a.read(c,0x3282,0xc0)==0xc0,"SML2 projectile accepted an unqualified instruction");rom[0x3281]=0xfe;
- fire_x(wide.left+wide.width+32);check(a.read(c,0x3282,0xc0)==uint8_t((eram[0x25f]+80)&0xf0),"SML2 projectile survived its expanded boundary");
- fire_x(700);a.viewport(160,144);check(a.read(c,0x3282,0xc0)==uint8_t((eram[0x25f]+80)&0xf0),"SML2 narrow resize retained an extended projectile");a.viewport(1280,720);
- fire_x(368);eram[0x881]=eram[0x25d]=144;eram[0x882]=1;eram[0x885]=eram[0x212]=1;a.read(c,0x3282,0xc0);
+ c.hl=0xa886;check(a.read(c,0x327f,0xc0)==0xc0,"SML2 projectile accepted an unrelated slot");c.hl=0xa885;
+ rom[0x327e]=0;check(a.read(c,0x327f,0xc0)==0xc0,"SML2 projectile accepted an unqualified instruction");rom[0x327e]=0xfe;
+ fire_x(wide.left+wide.width+32);check(a.read(c,0x327f,0xc0)==uint8_t((eram[0x25f]+80)&0xf0),"SML2 projectile survived its expanded boundary");
+ fire_x(700);a.viewport(160,144);check(a.read(c,0x327f,0xc0)==uint8_t((eram[0x25f]+80)&0xf0),"SML2 narrow resize retained an extended projectile");a.viewport(1280,720);
+ fire_x(368);eram[0x881]=eram[0x25d]=144;eram[0x882]=1;eram[0x885]=eram[0x212]=1;a.read(c,0x327f,0xc0);
  eram[0x2b0]=184;eram[0x2b1]=176;eram[0xd00]=1;eram[0xd01]=104;eram[0xd03]=1;eram[0xd04]=140;
  eram[0xd13]=243;eram[0xd14]=253;eram[0xd15]=250;eram[0xd16]=6;
- rom[0x300e]=rom[0x3033]=0x7e;rom[0x302e]=0x2a;
- c.instruction_pc=0x302e;c.pc=0x302f;check(a.read(c,0xad09,136)==228,"SML2 projectile collision retained a culled actor Y");
- c.instruction_pc=0x3033;c.pc=0x3034;check(a.read(c,0xad0a,184)==192,"SML2 projectile collision retained a culled actor X");
+ rom[0x300b]=rom[0x3030]=0x7e;rom[0x302b]=0x2a;
+ c.instruction_pc=0x302b;c.pc=0x302c;check(a.read(c,0xad09,136)==228,"SML2 projectile collision retained a culled actor Y");
+ c.instruction_pc=0x3030;c.pc=0x3031;check(a.read(c,0xad0a,184)==192,"SML2 projectile collision retained a culled actor X");
  auto projectile_state=a.snapshot();a.restore(projectile_state);check(a.read(c,0xad0a,184)==192,"SML2 current state lost its projectile collision cursor");
- c.instruction_pc=0x300e;c.pc=0x300f;check(a.read(c,0xad12,0x4e)==0x4e,"SML2 real world collision changed actor vulnerability");
+ c.instruction_pc=0x300b;c.pc=0x300c;check(a.read(c,0xad12,0x4e)==0x4e,"SML2 real world collision changed actor vulnerability");
  eram[0xd00]=2;check(a.read(c,0xad12,0x4e)==0,"SML2 projectile hit an actor a full page away");eram[0xd00]=1;
- c.instruction_pc=0x3032;check(a.read(c,0xad0a,184)==184,"SML2 actor correction changed an unrelated read");
- c.instruction_pc=0x3033;a.viewport(160,144);check(a.read(c,0xad0a,184)==184,"SML2 native width changed original actor collision");a.viewport(1280,720);
+ c.instruction_pc=0x302f;check(a.read(c,0xad0a,184)==184,"SML2 actor correction changed an unrelated read");
+ c.instruction_pc=0x3030;a.viewport(160,144);check(a.read(c,0xad0a,184)==184,"SML2 native width changed original actor collision");a.viewport(1280,720);
  eram[0x880]=0;
  c.instruction_pc=0x408a;c.pc=0x408d;a.read(c,0xaf12,1);
  c.instruction_pc=0x4090;c.pc=0x4093;check(a.read(c,0xaf13,0x70)==0x70,"SML2 initial spawn edge skipped the vanilla scan");

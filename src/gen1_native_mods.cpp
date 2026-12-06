@@ -1,5 +1,7 @@
 #include "gen1_native_mods.hpp"
 #include "native_mods.hpp"
+#include "native_data.hpp"
+#include "yellow_species_tables.hpp"
 #include <algorithm>
 #include <array>
 #include <cstring>
@@ -11,6 +13,10 @@
 #endif
 namespace gbcllr {
 namespace {
+namespace yy=yellow_species_tables;
+struct SpeciesCall {uint16_t bank,pc;};
+constexpr SpeciesCall yellow_calls[]={{0,0x132f},{0,0x2e93},{0,0x1407},{0x10,0x5086},{0x10,0x509d},{0x1c,0x6093},{0x1c,0x6094},{0xb,0x7d84}};
+constexpr uint16_t yellow_sites[]={0x132f,0x2e93,0x1407,0x240f,0x2a81,0x5086,0x509d,0x6093,0x6094,0x7d84};
 constexpr std::string_view identities[]={"5ca7ba01642a3b27b0cc0b5349b52792795b62d3ed977e98a09390659af96b7b","2a951313c2640e8c2cb21f25d1db019ae6245d9c7121f754fa61afd7bee6452d","8cbaa499397e4f1a679c992ea9382a2dd7942ab398b48c19829c2d9529de47bf"};
 // Red/Blue ownbd77 symbols agree. Yellow own2dcc bindings/table format differ.
 // Source contracts: pret/pokeredfbcf7d0e and pret/pokeyellowb452f2ab,
@@ -44,9 +50,184 @@ struct Gen1NativeMods::Impl {
 #if GBCLLR_GEN1_EXTENDED_ASSETS
   if(extended)profile=it!=std::end(identities)&&it!=std::begin(identities)+2&&f.asset_input==gen1_extended_data::asset_identity;
 #endif
+  if(extended&&it==std::begin(identities)+2){
+   if(native_data_identity("yellow-gen2").empty())throw std::runtime_error("Open Mods > Gen 2 Pokemon and click Browse to select your original Crystal cartridge, then choose Play.");
+   profile=f.asset_input=="fdcc3c8c43813cf8731fc037d2a6d191bac75439c34b24ba1c27526e6acdc8a2"&&native_data_identity("yellow-gen2")==f.asset_input;
+  }
   if(it==std::end(identities)||(cgb&&it!=std::begin(identities)+2)||!profile||f.abi!=1||f.colorization||(encounters&&!extended)||(f.view_width!=-1&&(f.view_width<160||f.view_width>4096)))throw std::runtime_error("Unqualified Gen1 ROM/model/native profile");
   color=cgb;
   variant=unsigned(it-std::begin(identities));requested=f.view_width;if(requested>=0)host_size[0]=requested;std::memset(&s,0,sizeof s);
+ }
+ int species_index(unsigned species)const{
+  if(variant!=2)return -1;
+  auto found=std::find(yy::species.begin(),yy::species.end(),species);
+  return found==yy::species.end()?-1:int(found-yy::species.begin());
+ }
+ std::string_view extended_identity()const{
+  if(variant==2)return yy::checksum;
+#if GBCLLR_GEN1_EXTENDED_ASSETS
+  return gen1_extended_data::content_identity;
+#else
+  return {};
+#endif
+ }
+ bool known_species(unsigned species)const{
+  if(variant==2)return species_index(species)>=0;
+#if GBCLLR_GEN1_EXTENDED_ASSETS
+  return std::any_of(gen1_extended_data::mons.begin(),gen1_extended_data::mons.end(),[&](const auto& mon){return mon.species==species;});
+#else
+  return false;
+#endif
+ }
+ void yellow_instruction(ModContext& c,std::span<uint16_t,6> cpu,std::span<uint8_t> memory){
+  if(!extended||variant!=2||!c.wram||memory.size()<0x2000)return;
+  if(cpu[5]==0x2a81){
+   // Keep CountSetBits itself unchanged and let all its Dex callers count the
+   // full virtual field. Other bitfields retain their original input length.
+   if((cpu[1]>>8)==19&&(cpu[3]==dex_owned()||cpu[3]==dex_seen())){
+    if(!std::equal(yy::hook_guards.begin()+128,yy::hook_guards.begin()+144,c.rom+0x2a81))throw std::runtime_error("Yellow Pokedex count hook conflicts with modified game code");
+    cpu[1]=uint16_t((32u<<8)|(cpu[1]&255));
+   }
+   return;
+  }
+  // UncompressSpriteData has restored the original bank and SRAM mode.
+  // Later trainer/text pictures use the same decoder with their own sources.
+  if(cpu[5]==0x240f){
+   if(c.rom[0x240f]!=0xc9)throw std::runtime_error("Yellow picture return hook conflicts with modified code");
+   decoder_species=decoder_base=0;return;
+  }
+  for(unsigned call=0;call<std::size(yellow_calls);++call){
+   const auto binding=yellow_calls[call];if(cpu[5]!=binding.pc||(binding.pc>=0x4000&&c.rom_bank!=binding.bank))continue;
+   unsigned species=call==0?ram(c,0xd0b4):call==1||call==3||call==4?ram(c,0xd11d):call==2||call==7?ram(c,0xcf90):call==5?(cpu[3]>=0xc000&&cpu[3]<0xe000?ram(c,cpu[3]):0):cpu[0]>>8;
+   int index=call==3?(species>=152&&species<=251?int(species-152):-1):species_index(species);
+   if(call==2){decoder_species=index<0?0:species;decoder_base=index<0?0:cpu[3]==13?0x6000:0x4000;}
+   if(index<0)return;
+   auto offset=binding.bank*0x4000u+(binding.pc<0x4000?binding.pc:binding.pc-0x4000u);
+   if(offset>c.rom_size||16>c.rom_size-offset||!std::equal(yy::hook_guards.begin()+call*16,yy::hook_guards.begin()+(call+1)*16,c.rom+offset))throw std::runtime_error("Yellow species hook conflicts with modified game code");
+   if(call==2)return; // The original native decoder consumes the data stream.
+   if(call==7){
+    if(!c.eram||c.eram_size!=0x8000||ram(c,0xd0a2)!=48||ram(c,0xd0a3)!=48)return;
+    auto* destination=const_cast<uint8_t*>(c.eram);
+    for(unsigned i=0;i<392;++i){destination[i]=yy::back_expected[index*784+i*2];destination[392+i]=yy::back_expected[index*784+i*2+1];}
+    return; // Preserve the original RET, bank restoration and merge caller.
+   }
+   auto stack=cpu[4];if(stack<0xc000||stack>0xdffe)throw std::runtime_error("Invalid native species caller stack");
+   unsigned national=unsigned(index)+152;
+   if(call==0){
+    std::copy_n(yy::headers.begin()+index*28,28,memory.begin()+0x10b7);
+    cpu[0]=uint16_t((unsigned(c.hram?c.hram[0x38]:c.rom_bank)<<8)|(cpu[0]&255));
+   }else if(call==1){
+    std::copy_n(yy::names.begin()+index*11,11,memory.begin()+0xd6d);cpu[1]=0;cpu[2]=0xcd6d;
+    cpu[0]=uint16_t((unsigned(c.hram?c.hram[0x38]:c.rom_bank)<<8)|(cpu[0]&255));
+   }else if(call==3||call==4){
+    unsigned value=call==3?yy::species[index]:national;memory[0x111d]=uint8_t(value);cpu[0]=uint16_t((value<<8)|(call==3?0xc0:0));
+   }else{
+    unsigned type=yy::headers[index*28+6],palette=type==22||type==7?0x16:type==3||type==8?0x14:type==20||type==1?0x12:type==21||type==26?0x11:type==25||type==2?0x13:type==23?0x18:type==24?0x17:0x15;
+    memory[0x111d]=uint8_t(national);cpu[2]=uint16_t(national);cpu[3]=uint16_t(0x6921+national);cpu[0]=uint16_t(palette<<8);
+   }
+   cpu[5]=uint16_t(memory[stack-0xc000]|(unsigned(memory[stack+1-0xc000])<<8));cpu[4]=uint16_t(stack+2);return;
+  }
+ }
+ uint8_t yellow_read(const ModContext& c,uint16_t address,uint8_t value){
+  if(!extended||variant!=2||!c.wram)return value;
+  // The retail trainer range overlaps added species. Only random encounters
+  // have no scripted opponent; retain the original trainer interpretation for
+  // every script. Let the existing SUB and conditional jump choose wild battle.
+  if(c.rom_bank==0x3d&&c.instruction_pc==0x602e&&c.pc==0x6030&&address==0x602f&&
+     value==200&&c.rom[0x3d*0x4000+0x202e]==0xd6&&!ram(c,0xd058)&&known_species(ram(c,0xcfd7)))return 255;
+  // GetName's retail HM/TM shortcut also applies to monster names. Keep item
+  // names intact and route only added monsters through the normal name caller.
+  if(c.instruction_pc==0x3768&&c.pc==0x376a&&address==0x3769&&value==196&&
+     c.rom[0x3768]==0xfe&&ram(c,0xd0b5)==1&&known_species(ram(c,0xd11d)))return 255;
+  if(c.instruction_pc==0x1163&&c.pc==0x1165&&address==0x1164&&value==152&&
+     c.rom[0x1163]==0xfe&&known_species(ram(c,0xcf90)))return 252;
+  if(c.rom_bank==3&&c.instruction_pc==0x76d6&&c.pc==0x76d8&&address==0x76d7&&value==0x6d&&
+     rom(c,3,0x76d6)==0xcd)dex_flags.fill(0); // Original New Game initialization.
+  // JP reads both operands without advancing PC. This is reached only after
+  // the original party/Dex checksum and copies have succeeded.
+  if(c.rom_bank==0x1c&&c.instruction_pc==0x7a56&&c.pc==0x7a57&&address==0x7a57&&value==0x5a&&
+     rom(c,0x1c,0x7a56)==0xc3&&rom(c,0x1c,0x7a58)==0x7a)load_dex(c);
+  if(c.instruction_pc==0x7515||c.instruction_pc==0x751b||c.instruction_pc==0x7523){
+   int index=dex_byte(c,address);if(index>=0)return dex_flags[size_t(index)];
+  }
+  if(c.instruction_pc==0x2a83&&c.pc==0x2a84&&c.b>=1&&c.b<=32&&c.hl==address+1&&address>=32-c.b){
+   unsigned base=address-(32-c.b);
+   if(base==dex_owned()||base==dex_seen())return dex_value(base,address,value);
+  }
+  if(encounters&&c.hram&&c.rom_bank==4&&c.instruction_pc==0x78b6&&c.pc==0x78b7&&c.hl==address&&
+     rom(c,4,0x78b6)==0x7e&&(c.hram[0x53]&1)){
+   // Keep half of both rare slots original. The existing random bytes and map
+   // distribute the additional species without changing encounter or RNG state.
+   unsigned map=ram(c,0xd35d);
+   if(map<yy::wild_encounters.size()/42)for(unsigned water=0;water<2;++water){
+    unsigned base=water?0xd8a4:0xd887,record=map*42+water*21;
+    if((address==base+17||address==base+19)&&ram(c,base-1)==yy::wild_encounters[record]&&
+       std::equal(yy::wild_encounters.begin()+record+1,yy::wild_encounters.begin()+record+21,c.wram+base-0xc000)){
+     unsigned pick=(unsigned(c.hram[0x53])*73+unsigned(c.hram[0x54])*17+map*29)%100;
+     return yy::species[pick];
+    }
+   }
+  }
+  if(c.rom_bank==14){
+   bool stone=c.instruction_pc==0x00c1&&c.d==0xcd&&c.e>=0x6d&&c.e<0x7a&&
+      c.sp>=0xc000&&c.sp<=0xdff8&&word(c,c.sp)==0x00ac&&(ram(c,c.sp+3)==3||ram(c,c.sp+3)==4);
+   bool pointer=c.instruction_pc==0x6e07||c.instruction_pc==0x6e08||c.instruction_pc==0x7118||
+      c.instruction_pc==0x7119||c.instruction_pc==0x71dd||c.instruction_pc==0x71de;
+   if((pointer||stone)&&c.pc==c.instruction_pc+1&&address>=0x71e5&&address<0x71e5+254*2){
+    unsigned entry=address-0x71e5;int index=species_index(entry/2+1);
+    if(index>=0){unsigned target=0x4000+yy::evo_ranges[index*2];return uint8_t((entry&1)?target>>8:target);}
+   }
+   bool evolution=c.instruction_pc>=0x6e1b&&c.instruction_pc<0x6f8f;
+   bool learning=c.instruction_pc>=0x700c&&c.instruction_pc<0x71e5;
+   uint8_t opcode=c.instruction_pc<0x4000?c.rom[c.instruction_pc]:rom(c,14,c.instruction_pc);
+   if((stone||((evolution||learning)&&(opcode==0x2a||opcode==0x7e||opcode==0xbe)))&&
+      c.pc==c.instruction_pc+1&&address>=0x4000&&address-0x4000<yy::evolution_bytes.size())return yy::evolution_bytes[address-0x4000];
+   if(c.instruction_pc==0x7132&&c.pc==0x7134&&address==0x7133&&value==190)return 254;
+   // Evolution's direct BaseStats copy bypasses GetMonHeader. Supply the same
+   // record at its exact original caller, source extent and output byte.
+   if(c.instruction_pc==0x00c1&&c.pc==0x00c2&&c.d==0xd0&&c.e>=0xb7&&c.e<0xd3&&
+      c.sp>=0xc000&&c.sp<=0xdffe&&word(c,c.sp)==0x6f08){
+    int index=species_index(ram(c,0xd0b4));unsigned byte=c.e-0xb7;
+    if(index>=0&&address==0x43de + (unsigned(index)+151)*28+byte)return yy::headers[index*28+byte];
+   }
+  }
+  if(c.rom_bank==16){
+   if((c.instruction_pc==0x4402||c.instruction_pc==0x4404)&&c.pc==c.instruction_pc+1&&
+      address>=0x450b&&address<0x450b+254*2){
+    unsigned entry=address-0x450b;int index=species_index(entry/2+1);
+    if(index>=0){unsigned target=0x6000+yy::dex_ranges[index*2];return uint8_t((entry&1)?target>>8:target);}
+   }
+   if(c.instruction_pc==0x422c&&c.pc==0x422e&&address==0x422d&&value==0x1b)return 0x28;
+   if(c.instruction_pc==0x422f&&c.pc==0x4231&&address==0x4230&&value==153)return 1;
+   if(c.instruction_pc==0x4231&&c.pc==0x4232&&address>=dex_seen()&&address<dex_seen()+32&&c.hl==address-1)return dex_value(dex_seen(),address,value);
+   int index=species_index(ram(c,0xcf90));
+   if(index>=0){
+    unsigned offset=yy::dex_ranges[index*2],size=yy::dex_ranges[index*2+1],base=0x6000+offset;
+    if(c.instruction_pc==0x4405&&c.pc==0x4407&&address==0x4406&&value==0xf9&&
+       size>=11&&std::find(yy::dex_bytes.begin()+offset,yy::dex_bytes.begin()+offset+11,uint8_t(0x50))==yy::dex_bytes.begin()+offset+11)return 0xf8;
+    uint8_t opcode=c.instruction_pc<0x4000?c.rom[c.instruction_pc]:rom(c,16,c.instruction_pc);
+    if((opcode==0x1a||opcode==0x2a||opcode==0x7e)&&c.pc==c.instruction_pc+1&&address>=base&&address-base<size)return yy::dex_bytes[offset+address-base];
+   }
+  }
+  if(c.rom_bank==17&&c.instruction_pc==0x4186&&c.pc==0x4187&&address==0x41fe&&value==152)return 252;
+  if(c.rom_bank==18&&(c.instruction_pc==0x46e0||c.instruction_pc==0x46fe||c.instruction_pc==0x4774||c.instruction_pc==0x4792)&&
+     c.pc==c.instruction_pc+2&&address==c.instruction_pc+1&&value==150)return 250;
+  if(c.rom_bank==28&&c.instruction_pc==0x59ac&&c.pc==0x59ad){
+   unsigned national=ram(c,0xd11d);
+   if(national>=152&&national<=251&&address==0x59ba+(national-1)/2){
+    unsigned icon=yy::icons[national-152];return national&1?uint8_t((value&15)|(icon<<4)):uint8_t((value&0xf0)|icon);
+   }
+  }
+  if(decoder_species&&c.instruction_pc==0x2589&&c.pc==0x258a&&word(c,0xd0aa)==address&&address>=decoder_base){
+   int index=species_index(decoder_species);if(index<0)return value;
+   unsigned picture=index*4+(decoder_base==0x6000?2:0),offset=address-decoder_base,size=yy::pictures[picture+1];
+   if(offset<size)return yy::sprite_bytes[yy::pictures[picture]+offset];
+   if(offset<0x2000)throw std::runtime_error("Yellow species picture exceeds its bounded data stream");
+  }
+  if(c.rom_bank==14&&(c.instruction_pc==0x11b4||c.instruction_pc==0x11b6||c.instruction_pc==0x11ba)&&c.pc==c.instruction_pc+1&&address>=0x5462){
+   unsigned offset=address-0x5462;int index=species_index(offset/3+1);if(index>=0)return yy::cry[index*3+offset%3];
+  }
+  return value;
  }
  static bool valid_dex_flags(std::span<const uint8_t,64> flags){
   for(unsigned base:{0u,32u}){
@@ -55,8 +236,10 @@ struct Gen1NativeMods::Impl {
   }
   return true;
  }
+ unsigned dex_owned()const{return variant==2?0xd2f6:0xd2f7;}
+ unsigned dex_seen()const{return variant==2?0xd309:0xd30a;}
  uint8_t dex_value(unsigned base,unsigned address,uint8_t value)const{
-  unsigned index=address-base,at=(base==0xd30a?32:0)+index;
+  unsigned index=address-base,at=(base==dex_seen()?32:0)+index;
   if(index<18)return value;
   return index==18?uint8_t((value&0x7f)|dex_flags[at]):dex_flags[at];
  }
@@ -66,10 +249,9 @@ struct Gen1NativeMods::Impl {
   if(!extended||!c.wram||c.rom_bank!=3||c.sp<0xc000||c.sp>0xdffa||
      c.c<151||c.c>250||c.d!=(1u<<(c.c&7))||c.pc!=c.instruction_pc+1)return -1;
   unsigned base=word(c,c.sp+4),index=c.c/8;
-  if((base!=0xd2f7&&base!=0xd30a)||c.hl!=base+index||address!=c.hl)return -1;
-  return int((base==0xd30a?32:0)+index);
+  if((base!=dex_owned()&&base!=dex_seen())||c.hl!=base+index||address!=c.hl)return -1;
+  return int((base==dex_seen()?32:0)+index);
  }
-#if GBCLLR_GEN1_EXTENDED_ASSETS
  static constexpr size_t dex_save=0x1f00; // Bank0 BF00..BF4B; HOF endsB858, banks1..3 unchanged.
  static constexpr std::array<uint8_t,8> dex_magic{'G','B','C','D','E','X','0','1'};
  static uint32_t dex_checksum(std::span<const uint8_t,64> flags){uint32_t h=2166136261u;for(auto v:flags)h=(h^v)*16777619u;return h;}
@@ -92,7 +274,6 @@ struct Gen1NativeMods::Impl {
   std::copy(dex_magic.begin(),dex_magic.end(),slot);std::copy(dex_flags.begin(),dex_flags.end(),slot+8);
   auto hash=dex_checksum(dex_flags);for(unsigned i=0;i<4;++i)slot[72+i]=uint8_t(hash>>(8*i));
  }
-#endif
  void extended_return(ModContext& c,uint16_t address){
 #if GBCLLR_GEN1_EXTENDED_ASSETS
   // Complete only the data result of these exact original home functions.
@@ -355,10 +536,11 @@ struct Gen1NativeMods::Impl {
  }
  void capture_world(ModContext& c){
   s.valid=0;if(!c.wram||!c.vram||!c.rom||!c.ppu)return;
-  if(ram(c,b.battle)||!(c.ppu->lcdc&0x80)||(c.ppu->lcdc&4)||((c.ppu->lcdc&32)&&c.ppu->wx<167&&c.ppu->wy<144))return;
+  if(ram(c,b.battle)||!(c.ppu->lcdc&0x80)||(c.ppu->lcdc&4))return;
   // LoadMapData/LoadCurrentMapView use the actual width plus three blocks
   // on each side. Reject dimensions that cannot fit the original 1300-byte
-  // cache or the game's eight-bit hMapStride; menus retain the LLE fallback.
+  // cache or the game's eight-bit hMapStride. A menu's Window may cover
+  // this background; the underlying map still qualifies independently.
   unsigned map_width=ram(c,b.width),map_height=ram(c,b.height),stride=map_width+6;
   if(!map_width||!map_height||stride>255||stride*(map_height+6)>s.blocks.size())return;
   unsigned anchor=word(c,b.anchor),bg=word(c,b.bg_anchor),bank=ram(c,b.bank),blocks=word(c,b.blocks);
@@ -429,8 +611,7 @@ struct Gen1NativeMods::Impl {
   // and block-cache update. Keep a previous source only when every visible
   // hardware tile still proves that source is what the PPU is displaying.
   if(!s.valid&&has_presented&&presented.valid&&c.wram&&c.vram&&c.ppu&&c.rom&&
-     !ram(c,b.battle)&&(c.ppu->lcdc&0x80)&&!(c.ppu->lcdc&4)&&
-     !((c.ppu->lcdc&32)&&c.ppu->wx<167&&c.ppu->wy<144)) {
+     !ram(c,b.battle)&&(c.ppu->lcdc&0x80)&&!(c.ppu->lcdc&4)) {
    unsigned map=(c.ppu->lcdc&8)?0x1c00:0x1800;
    bool attributes=!color||std::all_of(c.vram+map+0x2000,c.vram+map+0x2400,[](uint8_t attr){return attr==0;});
    if(attributes) {
@@ -472,6 +653,9 @@ struct Gen1NativeMods::Impl {
   if(v.expanded)for(int n=s.count-1;n>=0;--n){const auto& sp=s.sprites[n];if(!(sp.attr&1))continue;
    for(int y=0;y<8;++y)for(int x=0;x<8;++x){int dx=sp.x+x+center,dy=sp.y+y+top;
     if(dx<center||dx>=center+160||dy<top||dy>=top+144)continue;
+    // The original Window owns menus and their placement inside the native
+    // rectangle. Margin actor completion must never paint over that UI.
+    if(c.ppu&&(c.ppu->lcdc&32)&&dx-center>=int(c.ppu->wx)-7&&dy-top>=c.ppu->wy)continue;
     unsigned row=unsigned(sp.tile)*16+((sp.attr&64)?7-y:y)*2,bit=(sp.attr&32)?x:7-x;
     unsigned color=((s.vram[row]>>bit)&1)|(((s.vram[row+1]>>bit)&1)<<1);
     if(color&&(!(sp.attr&128)||!opaque[size_t(dy)*width+dx]))pixels[size_t(dy)*width+dx]=pixel_palette(s,dy-top,4+((sp.attr&16)?4:0)+color);
@@ -482,9 +666,101 @@ struct Gen1NativeMods::Impl {
 };
 Gen1NativeMods::Gen1NativeMods(std::string_view id,const NativeFeature& f,bool cgb):impl_(std::make_unique<Impl>(id,f,cgb)){}
 Gen1NativeMods::~Gen1NativeMods()=default;
-uint8_t Gen1NativeMods::read(ModContext& c,uint16_t address,uint8_t value){if(impl_->extended&&c.sp==UINT16_MAX)return value;if(c.rom_bank==1&&c.instruction_pc==impl_->b.caller&&address==impl_->b.flags)++impl_->s.callers;impl_->extended_return(c,address);return impl_->extended_data(c,address,value);}
+std::vector<uint8_t> Gen1NativeMods::import_legacy_battery(std::string_view identity,std::span<const uint8_t> source,std::span<const uint8_t> original){
+ if(identity!=identities[2]||source.size()!=0x8000||original.size()!=0x100000)throw std::runtime_error("Choose a supported Yellow in-game save.");
+ auto checksum=[](std::span<const uint8_t> bytes){uint8_t sum=0;for(auto value:bytes)sum=uint8_t(sum+value);return uint8_t(~sum);};
+ auto party_shape=[&](unsigned delta){
+  unsigned base=0x2f2c+delta,count=source[base];
+  if(count>6||source[base+1+count]!=255)return false;
+  for(unsigned i=0;i<count;++i)if(!source[base+1+i]||source[base+1+i]==255||source[base+1+i]!=source[base+8+i*44])return false;
+  return true;
+ };
+ std::vector<unsigned> layouts;
+ for(unsigned width:{19u,20u,32u}){
+  unsigned delta=(width-19)*2,end=0x3523+delta;
+  if(party_shape(delta)&&checksum(source.subspan(0x2598,end-0x2598))==source[end])layouts.push_back(width);
+ }
+ if(layouts.size()!=1)throw std::runtime_error("The previous Extended save layout could not be identified. Its original file is unchanged.");
+ std::vector<uint8_t> result(source.begin(),source.end());unsigned width=layouts[0];
+ if(width==19)return result;
+ unsigned delta=(width-19)*2;
+ std::array<uint8_t,64> flags{};
+ for(unsigned field=0;field<2;++field){
+  unsigned from=0x25a3+field*width,to=field?0x25b6:0x25a3;
+  std::copy_n(source.begin()+from,19,result.begin()+to);result[to+18]&=0x7f;
+  flags[field*32+18]=source[from+18]&0x80;
+  for(unsigned i=19;i<width;++i)flags[field*32+i]=source[from+i];
+  flags[field*32+31]&=7;
+ }
+ std::copy(source.begin()+0x25c9+delta,source.begin()+0x3523+delta,result.begin()+0x25c9);
+ std::copy(Impl::dex_magic.begin(),Impl::dex_magic.end(),result.begin()+Impl::dex_save);
+ std::copy(flags.begin(),flags.end(),result.begin()+Impl::dex_save+8);
+ auto hash=Impl::dex_checksum(flags);for(unsigned i=0;i<4;++i)result[Impl::dex_save+72+i]=uint8_t(hash>>(i*8));
+ auto normalize=[&](unsigned at,bool party){
+  unsigned species=result[at],level=result[at+(party?33:3)];int index=-1;
+  for(unsigned i=0;i<yy::species.size();++i)if(yy::species[i]==species){index=int(i);break;}
+  std::array<uint8_t,28> header{};std::vector<uint8_t> learn;
+  if(index>=0){
+   std::copy_n(yy::headers.begin()+index*28,28,header.begin());
+   unsigned begin=yy::evo_ranges[index*2],size=yy::evo_ranges[index*2+1];
+   learn.assign(yy::evolution_bytes.begin()+begin,yy::evolution_bytes.begin()+begin+size);
+  }else if(species>=1&&species<=190){
+   unsigned national=original[0x10*0x4000+0x10b1+species-1];
+   if(national>=1&&national<=151){
+    unsigned base=14*0x4000+0x3de + (national-1)*28;
+    std::copy_n(original.begin()+base,28,header.begin());
+    unsigned pointer=14*0x4000+0x31e5+(species-1)*2;
+    unsigned address=original[pointer]|(unsigned(original[pointer+1])<<8);
+    if(address>=0x4000&&address<0x8000){
+     unsigned cursor=14*0x4000+address-0x4000,end=15*0x4000;
+     while(cursor<end&&original[cursor])learn.push_back(original[cursor++]);
+     if(cursor<end){learn.push_back(0);++cursor;while(cursor+1<end&&original[cursor]){learn.push_back(original[cursor++]);learn.push_back(original[cursor++]);}learn.push_back(0);}
+    }
+   }
+  }
+  // Keep supported moves, replacing obsolete Extended-only moves with an
+  // unused Gen1-compatible move from this species' current-level learnset.
+  std::vector<uint8_t> available;
+  auto add=[&](uint8_t move){if(move&&move<=165){auto found=std::find(available.begin(),available.end(),move);if(found!=available.end())available.erase(found);available.push_back(move);}};
+  for(unsigned i=15;i<19;++i)add(header[i]);
+  size_t pos=0;while(pos<learn.size()&&learn[pos])++pos;if(pos<learn.size())++pos;
+  while(pos+1<learn.size()&&learn[pos]){if(learn[pos]<=level)add(learn[pos+1]);pos+=2;}
+  for(unsigned slot=0;slot<4;++slot)if(result[at+8+slot]>165){
+   uint8_t replacement=0;
+   for(auto it=available.rbegin();it!=available.rend();++it)if(std::find(result.begin()+at+8,result.begin()+at+12,*it)==result.begin()+at+12){replacement=*it;break;}
+   result[at+8+slot]=replacement;
+   unsigned ups=result[at+29+slot]>>6,pp=replacement?original[14*0x4000+(replacement-1)*6+5]:0;
+   result[at+29+slot]=uint8_t((ups<<6)|std::min(63u,pp*(5+ups)/5));
+  }
+  if(header[1]){result[at+5]=header[6];result[at+6]=header[7];}
+  else for(unsigned i=5;i<7;++i){if(result[at+i]==9)result[at+i]=5;else if(result[at+i]==27)result[at+i]=8;}
+ };
+ for(unsigned i=0;i<result[0x2f2c];++i)normalize(0x2f2c+8+i*44,true);
+ constexpr unsigned box_size=1122;
+ auto box=[&](unsigned base){if(result[base]<=20)for(unsigned i=0;i<result[base];++i)normalize(base+22+i*33,false);};
+ box(0x30c0);
+ for(unsigned bank:{2u,3u}){
+  unsigned base=bank*0x2000;for(unsigned i=0;i<6;++i)box(base+i*box_size);
+  result[base+0x1a4c]=checksum(std::span(result).subspan(base,6*box_size));
+  for(unsigned i=0;i<6;++i)result[base+0x1a4d+i]=checksum(std::span(result).subspan(base+i*box_size,box_size));
+ }
+ result[0x3523]=checksum(std::span(result).subspan(0x2598,0x3523-0x2598));
+ return result;
+}
+uint8_t Gen1NativeMods::read(ModContext& c,uint16_t address,uint8_t value){if(impl_->extended&&c.sp==UINT16_MAX)return value;if(c.rom_bank==1&&c.instruction_pc==impl_->b.caller&&address==impl_->b.flags)++impl_->s.callers;if(impl_->variant==2&&impl_->extended)return impl_->yellow_read(c,address,value);impl_->extended_return(c,address);return impl_->extended_data(c,address,value);}
+bool Gen1NativeMods::uses_instruction_service()const{return impl_->extended&&impl_->variant==2;}
+std::span<const uint16_t> Gen1NativeMods::instruction_sites()const{return uses_instruction_service()?std::span(yellow_sites):std::span<const uint16_t>{};}
+void Gen1NativeMods::instruction(ModContext& c,std::span<uint16_t,6> cpu,std::span<uint8_t> memory){impl_->yellow_instruction(c,cpu,memory);}
 bool Gen1NativeMods::observes_writes()const{return impl_->extended;}
 bool Gen1NativeMods::write(ModContext& c,uint16_t address,uint8_t value){
+ if(impl_->extended&&impl_->variant==2){
+  if(c.instruction_pc==0x7518||c.instruction_pc==0x751f){
+   int index=impl_->dex_byte(c,address);if(index>=0){impl_->dex_flags[size_t(index)]=value;return false;}
+  }
+  if(c.rom_bank==0x1c&&(c.instruction_pc==0x7b2b||c.instruction_pc==0x7b8a)&&
+     c.pc==c.instruction_pc+3&&address==0xb523&&rom(c,0x1c,c.instruction_pc)==0xea)impl_->save_dex(c,value);
+  return true;
+ }
 #if GBCLLR_GEN1_EXTENDED_ASSETS
  if(impl_->extended){
   if(c.instruction_pc==0x7692||c.instruction_pc==0x769a){int i=impl_->dex_byte(c,address);if(i>=0){impl_->dex_flags[size_t(i)]=value;return false;}}
@@ -513,18 +789,14 @@ void Gen1NativeMods::viewport(unsigned w,unsigned h){
 ModView Gen1NativeMods::render(ModContext& c,std::span<const uint32_t> native){return impl_->render(c,native);}
 void Gen1NativeMods::preserve_host_presentation(const Gen1NativeMods& from) noexcept {impl_->host_size=from.impl_->host_size;}
 std::vector<uint8_t> Gen1NativeMods::snapshot()const {static_assert(std::is_trivially_copyable_v<State>);std::array<uint32_t,4> h{7,impl_->variant,uint32_t(impl_->requested),uint32_t(impl_->encounters)|(impl_->color?2u:0u)};std::vector<uint8_t> out(sizeof h+2*sizeof(State)+sizeof(uint32_t));std::memcpy(out.data(),h.data(),sizeof h);std::memcpy(out.data()+sizeof h,&impl_->s,sizeof(State));std::memcpy(out.data()+sizeof h+sizeof(State),&impl_->presented,sizeof(State));uint32_t valid=impl_->has_presented;std::memcpy(out.data()+sizeof h+2*sizeof(State),&valid,sizeof valid);
-#if GBCLLR_GEN1_EXTENDED_ASSETS
- if(impl_->extended){out.insert(out.begin(),std::begin(gen1_extended_data::content_identity),std::end(gen1_extended_data::content_identity)-1);std::array<uint32_t,2> decoder{impl_->decoder_species,impl_->decoder_base};const auto* p=reinterpret_cast<const uint8_t*>(decoder.data());out.insert(out.begin(),p,p+sizeof decoder);out.insert(out.begin(),impl_->dex_flags.begin(),impl_->dex_flags.end());}
-#endif
+ if(impl_->extended){auto identity=impl_->extended_identity();out.insert(out.begin(),identity.begin(),identity.end());std::array<uint32_t,2> decoder{impl_->decoder_species,impl_->decoder_base};const auto* p=reinterpret_cast<const uint8_t*>(decoder.data());out.insert(out.begin(),p,p+sizeof decoder);out.insert(out.begin(),impl_->dex_flags.begin(),impl_->dex_flags.end());}
  return out;}
 void Gen1NativeMods::restore(std::span<const uint8_t> bytes){
  uint32_t decoder_species=0,decoder_base=0;
  std::array<uint8_t,64> dex_flags{};
-#if GBCLLR_GEN1_EXTENDED_ASSETS
- if(impl_->extended){constexpr size_t n=sizeof(gen1_extended_data::content_identity)-1;std::array<uint32_t,2> decoder{};if(bytes.size()<dex_flags.size()+sizeof decoder+n)throw std::runtime_error("Truncated Gen1 Extended state");std::copy_n(bytes.begin(),dex_flags.size(),dex_flags.begin());bytes=bytes.subspan(dex_flags.size());if(!Impl::valid_dex_flags(dex_flags))throw std::runtime_error("Invalid Gen1 Extended Dex state");std::memcpy(decoder.data(),bytes.data(),sizeof decoder);bytes=bytes.subspan(sizeof decoder);decoder_species=decoder[0];decoder_base=decoder[1];
-  bool valid=decoder_species==0?decoder_base==0:(decoder_base==0x4000||decoder_base==0x6000)&&std::any_of(gen1_extended_data::mons.begin(),gen1_extended_data::mons.end(),[&](const auto& mon){return mon.species==decoder_species;});
-  if(!valid||!std::equal(bytes.begin(),bytes.begin()+n,std::begin(gen1_extended_data::content_identity)))throw std::runtime_error("Wrong Gen1 Extended decoder/data state");bytes=bytes.subspan(n);}
-#endif
+ if(impl_->extended){constexpr size_t n=64;auto identity=impl_->extended_identity();std::array<uint32_t,2> decoder{};if(identity.size()!=n||bytes.size()<dex_flags.size()+sizeof decoder+n)throw std::runtime_error("Truncated Gen1 Extended state");std::copy_n(bytes.begin(),dex_flags.size(),dex_flags.begin());bytes=bytes.subspan(dex_flags.size());if(!Impl::valid_dex_flags(dex_flags))throw std::runtime_error("Invalid Gen1 Extended Dex state");std::memcpy(decoder.data(),bytes.data(),sizeof decoder);bytes=bytes.subspan(sizeof decoder);decoder_species=decoder[0];decoder_base=decoder[1];
+  bool valid=decoder_species==0?decoder_base==0:(decoder_base==0x4000||decoder_base==0x6000)&&impl_->known_species(decoder_species);
+  if(!valid||!std::equal(bytes.begin(),bytes.begin()+n,identity.begin()))throw std::runtime_error("Wrong Gen1 Extended decoder/data state");bytes=bytes.subspan(n);}
  std::array<uint32_t,4> h{};State states[2]{};uint32_t presented=0;if(bytes.size()!=sizeof h+sizeof states+sizeof presented)throw std::runtime_error("Invalid Gen1 native state size");std::memcpy(h.data(),bytes.data(),sizeof h);std::memcpy(states,bytes.data()+sizeof h,sizeof states);std::memcpy(&presented,bytes.data()+sizeof h+sizeof states,sizeof presented);
  if(h[0]!=7||h[3]!=(uint32_t(impl_->encounters)|(impl_->color?2u:0u))||h[1]!=impl_->variant||int32_t(h[2])!=impl_->requested||presented>1)throw std::runtime_error("Invalid Gen1 native state/profile");
  for(const auto& s:states){

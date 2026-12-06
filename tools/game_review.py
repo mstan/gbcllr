@@ -67,12 +67,15 @@ class ReviewGame:
         self.close();self.case=case
         exe=Path(case['exe'])
         if hashlib.sha256(exe.read_bytes()).hexdigest()!=case['binary_sha256']:
-            raise RuntimeError('The prepared game build has changed. Keep this review bundle with its matching build.')
+            raise RuntimeError('The prepared game build has changed. Restore the matching review build.')
         if case.get('checkpoint_sha256') and hashlib.sha256(Path(case['checkpoint']).read_bytes()).hexdigest()!=case['checkpoint_sha256']:
-            raise RuntimeError('The prepared checkpoint has changed. Restore its matching review bundle.')
-        profile=self.runtime/'profiles'/case['id'];profile.mkdir(parents=True,exist_ok=True)
+            raise RuntimeError('The prepared scene has changed. Restore the matching review files.')
+        profile_key=case.get('profile_key',case['id'])
+        if 'profile_key'in case and (not isinstance(profile_key,str) or Path(profile_key).name!=profile_key or profile_key in ('.','..')):
+            raise RuntimeError('Invalid prepared review profile name.')
+        profile=self.runtime/'profiles'/profile_key;profile.mkdir(parents=True,exist_ok=True)
         seed=Path(case.get('profile_seed',self.root/'unused-profile'))
-        for name in ['desktop.cfg','native.sav','native-dx-package.gbmod']:
+        for name in ['desktop.cfg','native.sav','extended-native.sav','dx-native.sav','native-dx-package.gbmod']:
             if not(profile/name).exists() and (seed/name).is_file():shutil.copy2(seed/name,profile/name)
         if case.get('dx_mod'):
             shutil.copy2(case['dx_mod'],profile/'native-dx-package.gbmod')
@@ -147,7 +150,7 @@ def run_ui(root,open_launcher=False):
     ttk.Label(body,text='Prepared checks. Restart affects only this private test game.').pack(anchor='w',pady=(4,8))
     listing=tk.Listbox(body,height=6,font=('Segoe UI',11),exportselection=False)
     listing.pack(fill='x')
-    for case in game.manifest['scenarios']:listing.insert('end',case['id']+'   '+case['title'])
+    for case in game.manifest['scenarios']:listing.insert('end',case['title'])
     listing.selection_set(0)
     controls=ttk.Frame(body);controls.pack(fill='x',pady=10)
     source=tk.StringVar(value=game.manifest.get('input','Keyboard'))

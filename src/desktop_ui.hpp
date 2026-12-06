@@ -4,6 +4,7 @@
 #include <array>
 #include <optional>
 #include <memory>
+#include <map>
 struct DesktopNetStart;
 struct DesktopNetLobby;
 struct DesktopSaveLookup {
@@ -11,7 +12,7 @@ struct DesktopSaveLookup {
     uintmax_t size=0;
     std::filesystem::file_time_type modified;
     std::string identity;
-    bool extended=false;
+    bool extended=false,dx=false;
 };
 
 struct DesktopConfig {
@@ -27,6 +28,7 @@ struct DesktopConfig {
     bool presentation_filter_selected=false; // Current launcher transaction only.
     uint32_t gamepad_instance=0;
     std::string gamepad_guid,rom,boot;
+    std::map<std::string,std::string> content_images; // Source ID -> original cartridge path (UTF-8).
     int partner_source=1,partner_deadzone=15;
     uint32_t partner_instance=0;
     std::string partner_guid;
@@ -96,6 +98,9 @@ std::string desktop_title(const std::string& rom_sha);
 // Validate and stage the selected cartridge's own packages before Play. Errors
 // are returned through the launcher's Mods provider without closing its window.
 void desktop_stage_cartridge(DesktopConfig&,const std::filesystem::path&);
+// Refuses the selected mods with the preparation failure when they need data
+// that could not be prepared; stock play and other mods are never refused.
+void desktop_require_native_data(const DesktopConfig&);
 // Called on the owning machine, after Play selected the final cartridge/profile.
 void desktop_import_legacy_save(DesktopConfig&,gbcllr::Machine&,
     const std::filesystem::path& rom,const std::filesystem::path& save,std::span<const uint8_t> image);

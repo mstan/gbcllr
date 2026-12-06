@@ -29,7 +29,8 @@
 
 #if GBCLLR_MM34_DX_ASSETS
 
-#include "mm34_dx_data.hpp"
+#include "mm3_runtime_data.hpp"
+#include "mm4_runtime_data.hpp"
 
 #endif
 
@@ -1520,7 +1521,7 @@ Mm3NativeMods::Mm3NativeMods(unsigned title,std::span<const NativeFeature> featu
 
   if(f.view_width!=-1&&(f.view_width<160||f.view_width>4096))throw std::runtime_error("Invalid Mega Man native view width");
 
-  if(f.colorization&&!f.asset_input.empty()&&f.asset_input!=GBCLLR_MM34_DX_ASSET_ID)throw std::runtime_error("Mega Man DX asset pin differs from the compiled presentation data");
+  if(f.colorization&&!f.asset_input.empty()&&f.asset_input!=native_data_identity("mm"+std::to_string(title)+"-dx"))throw std::runtime_error("Mega Man DX asset pin differs from the compiled presentation data");
 
   if(f.plugin==prefix+".adaptive-view")impl_->requested=f.view_width;
 

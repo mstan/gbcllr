@@ -9,6 +9,7 @@
 #include <stdexcept>
 #include <sstream>
 #include <cstdlib>
+#include "native_data.hpp"
 
 namespace gbcllr {void execute_commands(Machine&,const std::filesystem::path&,bool*);}
 
@@ -38,6 +39,7 @@ int main(int argc,char** argv) {
             std::string a=argv[i];
             auto value=[&]() -> std::string {if(++i>=argc)throw std::runtime_error("missing value for "+a);return argv[i];};
             if(a=="--rom")rom=value();
+            else if(a=="--content-rom")gbcllr::add_native_data_source(value());
             else if(a=="--frames"){frames=std::stoull(value());headless=true;}
             else if(a=="--model") {auto m=value();if(m!="dmg"&&m!="cgb")throw std::runtime_error("model must be dmg or cgb");opts.model=m=="cgb"?gbcllr::Model::cgb:gbcllr::Model::dmg;model_explicit=true;}
             else if(a=="--boot-rom")boot=value();
@@ -61,6 +63,7 @@ int main(int argc,char** argv) {
                 std::cout<<"  [--launcher] [--skip-launcher] [--profile DIR] (isolated desktop preferences/saves/states)\n";
                 std::cout<<"  [--sgb-service] (opt-in preboot native SGB protocol; DMG colors, cartridge border)\n";
                 std::cout<<"  [--mod-package FILE.gbmod] (exact-ROM native enhancement manifest)\n";
+                std::cout<<"  [--content-rom FILE] (original donor cartridge for an optional content mod)\n";
                 std::cout<<"  [--link-lobby] (LAN / Direct IP with the profile's selected other cartridge)\n";
                 return 0;
             } else throw std::runtime_error("unknown option: "+a);
@@ -97,6 +100,14 @@ int main(int argc,char** argv) {
         if(rom.empty())throw std::runtime_error("--rom is required");
         opts.boot_rom=boot.empty()?std::vector<uint8_t>{}:gbcllr::read_file(boot);
         auto image=gbcllr::read_file(rom);
+        auto data_cache=profile;
+#ifdef GBCLLR_SDL
+        if(window)data_cache=desktop_config.profile;
+#endif
+        // Logged once when it fails; stock play continues and a mod that needs
+        // the data was already refused (desktop) or reports it at its guard.
+        try {gbcllr::prepare_native_data(rom,data_cache);}
+        catch(const std::exception& error){std::cerr<<"gbcllr: "<<error.what()<<'\n';}
         if(!mod_package.empty()&&!window)opts.mods.push_back(gbcllr::read_mod_package(mod_package,gbcllr::sha256(image)).feature);
         for(const auto& package:additional_mods)opts.mods.push_back(gbcllr::read_mod_package(package,gbcllr::sha256(image)).feature);
         gbcllr::Machine m(image,opts);

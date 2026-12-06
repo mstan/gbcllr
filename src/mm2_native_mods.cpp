@@ -15,19 +15,9 @@
 #define GBCLLR_MM12_DX_ASSET_ID ""
 #endif
 #if GBCLLR_MM12_DX_ASSETS
-#include "mm12_dx_data.hpp"
+#include "mm2_runtime_data.hpp"
 #endif
 namespace gbcllr {
-#if GBCLLR_MM12_DX_ASSETS
-static_assert([]{
- for(unsigned stage=0;stage<10;++stage)for(unsigned block=0;block<64;++block){unsigned a=stage*256+block*4;
-  if(std::equal(mm12_dx::mm2_original_blocks+a,mm12_dx::mm2_original_blocks+a+4,mm12_dx::mm2_blocks+a))continue;
-  for(unsigned other=0;other<64;++other){unsigned b=stage*256+other*4;
-   if(std::equal(mm12_dx::mm2_original_blocks+a,mm12_dx::mm2_original_blocks+a+4,mm12_dx::mm2_original_blocks+b)&&!std::equal(mm12_dx::mm2_blocks+a,mm12_dx::mm2_blocks+a+4,mm12_dx::mm2_blocks+b))return false;
-  }
- }return true;
-}(),"Mega Man II authored metatiles need unambiguous native four-tile patterns");
-#endif
 struct Mm2NativeMods::Impl {
  static constexpr unsigned max_sprites=1024;
  struct Sprite {int x,y;uint8_t attributes,color,tile,authored,tiles[16];};
@@ -96,11 +86,11 @@ struct Mm2NativeMods::Impl {
    if(key!=0x858&&key!=0x968&&key!=0x848)std::fill_n(s.face_index+128,128,0);if(key==0x850)s.face_index[0x91]=s.face_index[0x94]=s.face_index[0x97]=0x84;if(key==0x868){s.face_index[0x85]=s.face_index[0xa4]=0x7c;s.face_index[0x8e]=0x8c;}if(key==0x878)s.face_index[0xfc]=s.face_index[0xe9]=s.face_index[0xdc]=0x94;if(s.effect_profile==1){if(key==0x948)s.background_attributes[0x70]=2;else if(key==0x840||key==0x868||key==0x878)s.background_attributes[0x70]=9;}break;
   }
  #if GBCLLR_MM12_DX_ASSETS
-   if(!(source&255))for(size_t i=0;i<std::size(mm12_dx::mm2_boss_resource_keys);i++)if(mm12_dx::mm2_boss_resource_keys[i]==key){
-    std::copy_n(mm12_dx::mm2_boss_resource_attributes+i*128,128,s.object_attributes+128);
-    unsigned start=mm12_dx::mm2_boss_resource_palette_starts[i];std::copy_n(mm12_dx::mm2_boss_resource_palettes+i*64+start,64-start,s.object_palettes+start);
-    for(unsigned tile=0;tile<256;tile++){auto face=mm12_dx::mm2_boss_resource_faces[i*256+tile];if(face!=255)s.face_index[tile]=face;}
-    if(mm12_dx::mm2_boss_resource_record_loads[i])std::copy_n(mm12_dx::mm2_boss_resource_records+i*64,64,s.face_records+192);break;
+   if(!(source&255))for(size_t i=0;i<mm12_dx::mm2_boss_resource_keys.size();i++)if(mm12_dx::mm2_boss_resource_keys.data()[i]==key){
+    std::copy_n(mm12_dx::mm2_boss_resource_attributes.data()+i*128,128,s.object_attributes+128);
+    unsigned start=mm12_dx::mm2_boss_resource_palette_starts.data()[i];std::copy_n(mm12_dx::mm2_boss_resource_palettes.data()+i*64+start,64-start,s.object_palettes+start);
+    for(unsigned tile=0;tile<256;tile++){auto face=mm12_dx::mm2_boss_resource_faces.data()[i*256+tile];if(face!=255)s.face_index[tile]=face;}
+    if(mm12_dx::mm2_boss_resource_record_loads.data()[i])std::copy_n(mm12_dx::mm2_boss_resource_records.data()+i*64,64,s.face_records+192);break;
    }
  #endif
   for(size_t i=0;i<data.records.size();i+=4)if(data.records[i]==c.rom_bank&&source>=data.records[i+1]&&uint64_t(source)+count<=data.records[i+1]+data.records[i+2]){
@@ -246,13 +236,13 @@ struct Mm2NativeMods::Impl {
  void queued_style(const ModContext& c,unsigned bank){
 #if GBCLLR_MM12_DX_ASSETS
   if(!color)return;unsigned page=peek(c,0xcf08);
-  if(bank==11&&page==0x60){std::copy_n(mm12_dx::mm2_wily_background_palettes,40,s.background_palettes);std::copy_n(mm12_dx::mm2_wily_background_attributes,256,s.background_attributes);s.effect_disabled=1;s.effect_tile_valid=0;}
-  if(bank==11&&page==0x50){std::copy_n(mm12_dx::mm2_quint_object_attributes,128,s.object_attributes+128);std::copy_n(mm12_dx::mm2_quint_object_palettes,48,s.object_palettes+16);std::copy_n(mm12_dx::mm2_quint_face_indices,128,s.face_index+128);for(auto tile:{0x18,0x19,0x28,0x29})s.background_attributes[tile]=4;for(auto tile:{0x38,0x39,0x48,0x49})s.background_attributes[tile]=3;}
+  if(bank==11&&page==0x60){std::copy_n(mm12_dx::mm2_wily_background_palettes.data(),40,s.background_palettes);std::copy_n(mm12_dx::mm2_wily_background_attributes.data(),256,s.background_attributes);s.effect_disabled=1;s.effect_tile_valid=0;}
+  if(bank==11&&page==0x50){std::copy_n(mm12_dx::mm2_quint_object_attributes.data(),128,s.object_attributes+128);std::copy_n(mm12_dx::mm2_quint_object_palettes.data(),48,s.object_palettes+16);std::copy_n(mm12_dx::mm2_quint_face_indices.data(),128,s.face_index+128);for(auto tile:{0x18,0x19,0x28,0x29})s.background_attributes[tile]=4;for(auto tile:{0x38,0x39,0x48,0x49})s.background_attributes[tile]=3;}
   if(bank==11&&page==0x68){
-   std::copy_n(mm12_dx::mm2_wily_object_attributes,128,s.object_attributes+128);std::copy_n(mm12_dx::mm2_wily_object_palettes,48,s.object_palettes+16);std::fill_n(s.face_index+128,128,0);s.face_index[0xfc]=s.face_index[0xe9]=s.face_index[0xdc]=0x94;if(!peek(c,0xcfdf))std::fill_n(s.object_attributes+0x50,12,6);
+   std::copy_n(mm12_dx::mm2_wily_object_attributes.data(),128,s.object_attributes+128);std::copy_n(mm12_dx::mm2_wily_object_palettes.data(),48,s.object_palettes+16);std::fill_n(s.face_index+128,128,0);s.face_index[0xfc]=s.face_index[0xe9]=s.face_index[0xdc]=0x94;if(!peek(c,0xcfdf))std::fill_n(s.object_attributes+0x50,12,6);
    bool faces=s.effect_profile!=8||s.effect_disabled;
-   if(!faces){if(s.background_palettes[9]==0x34)s.wily_fade=31;if(s.wily_fade==1)faces=true;else if(s.wily_fade>1){--s.wily_fade;std::copy_n(mm12_dx::mm2_wily_fade_colors+s.wily_fade*2,2,s.background_palettes+8);}}
-   if(faces){s.face_index[0xa2]=0xc0;s.face_index[0xb2]=0xc4;std::copy_n(mm12_dx::mm2_wily_face_records,16,s.face_records+192);}
+   if(!faces){if(s.background_palettes[9]==0x34)s.wily_fade=31;if(s.wily_fade==1)faces=true;else if(s.wily_fade>1){--s.wily_fade;std::copy_n(mm12_dx::mm2_wily_fade_colors.data()+s.wily_fade*2,2,s.background_palettes+8);}}
+   if(faces){s.face_index[0xa2]=0xc0;s.face_index[0xb2]=0xc4;std::copy_n(mm12_dx::mm2_wily_face_records.data(),16,s.face_records+192);}
   }
 #else
   (void)c;(void)bank;
@@ -264,10 +254,10 @@ struct Mm2NativeMods::Impl {
   auto bank=uint8_t(s.blink_clock>=0x90?9:0);for(auto tile:{0x34,0x35,0x36,0x37,0x38,0x39,0x70,0x71,0x73})s.object_attributes[tile]=bank;s.blink_clock+=0x60;s.bank_clock+=0x10;s.object_attributes[0x7c]=s.object_attributes[0x7d]=(s.bank_clock&128)?8:0;
   if(s.effect_active&&!s.skin_control)s.object_attributes[0x6d]=s.object_attributes[0x6e]=s.object_attributes[0x6f]=0;
   if(!s.effect_active||s.effect_disabled)return;
-  if(s.effect_profile==0){auto room=peek(c,0xcf0b);if(room<32)for(unsigned palette=0;palette<5;palette++)std::copy_n(mm12_dx::mm2_crash_room_colors+room*2,2,s.background_palettes+palette*8);return;}
+  if(s.effect_profile==0){auto room=peek(c,0xcf0b);if(room<32)for(unsigned palette=0;palette<5;palette++)std::copy_n(mm12_dx::mm2_crash_room_colors.data()+room*2,2,s.background_palettes+palette*8);return;}
   unsigned speed=0,palette=0,tile=0;
   switch(s.effect_profile){case 1:speed=8;palette=1;break;case 2:speed=4;tile=1;break;case 3:speed=4;palette=2;break;case 4:speed=4;palette=4;break;case 5:speed=32;palette=3;break;case 8:speed=4;tile=2;break;default:return;}
-  if(s.effect_changed){if(palette)std::copy_n(mm12_dx::mm2_stage_effect_palettes+(palette-1)*64+s.effect_phase,16,s.background_palettes+24);else{std::copy_n(mm12_dx::mm2_stage_effect_tiles+(tile-1)*64+s.effect_phase,16,s.effect_tile);s.effect_tile_offset=tile==1?0x1480:0x14b0;s.effect_tile_valid=1;}s.effect_changed=0;}
+  if(s.effect_changed){if(palette)std::copy_n(mm12_dx::mm2_stage_effect_palettes.data()+(palette-1)*64+s.effect_phase,16,s.background_palettes+24);else{std::copy_n(mm12_dx::mm2_stage_effect_tiles.data()+(tile-1)*64+s.effect_phase,16,s.effect_tile);s.effect_tile_offset=tile==1?0x1480:0x14b0;s.effect_tile_valid=1;}s.effect_changed=0;}
   s.effect_clock=uint8_t(s.effect_clock+speed);if(!(s.effect_clock&63)){s.effect_phase=uint8_t((s.effect_clock>>6)*16);s.effect_changed=1;}
 #else
   (void)c;
@@ -306,7 +296,7 @@ struct Mm2NativeMods::Impl {
   if(s.fixed_scene==5){
    // Match the exact original completed pose, then apply only its authored
    // sprite-map data to the host snapshot. Guest OAM and code stay original.
-   const auto* before=mm12_dx::mm2_credits_original_map;const auto* after=mm12_dx::mm2_credits_map;unsigned count=before[0];
+   const auto* before=mm12_dx::mm2_credits_original_map.data();const auto* after=mm12_dx::mm2_credits_map.data();unsigned count=before[0];
    for(unsigned slot=0;slot+count<=40;slot++){
     auto* objects=s.menu_oam+slot*4;uint8_t y=uint8_t(objects[0]-before[1]),x=uint8_t(objects[1]-before[2]),flags=objects[3]^before[4];bool matches=true;
     for(unsigned n=0;n<count;n++){const auto* a=objects+n*4;const auto* b=before+1+n*4;if(a[0]!=uint8_t(y+b[0])||a[1]!=uint8_t(x+b[1])||a[2]!=b[2]||a[3]!=(flags^b[3])){matches=false;break;}}
@@ -314,18 +304,18 @@ struct Mm2NativeMods::Impl {
     for(unsigned n=0;n<count;n++){auto* a=objects+n*4;const auto* b=after+1+n*4;a[0]=uint8_t(y+b[0]);a[1]=uint8_t(x+b[1]);a[2]=b[2];a[3]=flags^b[3];}break;
    }
   }
-  if(s.fixed_scene==4&&std::equal(std::begin(mm12_dx::mm2_password_original_cursor),std::end(mm12_dx::mm2_password_original_cursor),s.menu_vram))std::copy_n(mm12_dx::mm2_password_cursor,16,s.menu_vram);
+  if(s.fixed_scene==4&&std::equal(mm12_dx::mm2_password_original_cursor.begin(),mm12_dx::mm2_password_original_cursor.end(),s.menu_vram))std::copy_n(mm12_dx::mm2_password_cursor.data(),16,s.menu_vram);
  #endif
  }
  ModView fixed_view(std::span<const uint32_t> native){
  #if GBCLLR_MM12_DX_ASSETS
   if(!s.fixed_valid)return {160,false,native};
   bool space=s.fixed_scene==5,award=s.fixed_scene==7,castle=s.fixed_scene==8,station=s.fixed_scene==9,gameover=s.fixed_scene==10,select=s.fixed_scene>=2&&s.fixed_scene<=4;std::array<uint8_t,2048> map{};std::copy_n(s.menu_vram+0x1800,2048,map.begin());
-  const auto* original=castle?mm12_dx::mm2_castle_original_map:station?mm12_dx::mm2_station_original_map:award?mm12_dx::mm2_getweapon_original_map:s.fixed_scene==4?mm12_dx::mm2_password_original_map:select?mm12_dx::mm2_select_original_map:mm12_dx::mm2_title_original_map;const auto* authored=castle?mm12_dx::mm2_castle_map:station?mm12_dx::mm2_station_map:award?mm12_dx::mm2_getweapon_map:s.fixed_scene==4?mm12_dx::mm2_password_map:select?mm12_dx::mm2_select_map:mm12_dx::mm2_title_map;
+  const auto* original=castle?mm12_dx::mm2_castle_original_map.data():station?mm12_dx::mm2_station_original_map.data():award?mm12_dx::mm2_getweapon_original_map.data():s.fixed_scene==4?mm12_dx::mm2_password_original_map.data():select?mm12_dx::mm2_select_original_map.data():mm12_dx::mm2_title_original_map.data();const auto* authored=castle?mm12_dx::mm2_castle_map.data():station?mm12_dx::mm2_station_map.data():award?mm12_dx::mm2_getweapon_map.data():s.fixed_scene==4?mm12_dx::mm2_password_map.data():select?mm12_dx::mm2_select_map.data():mm12_dx::mm2_title_map.data();
   if(!space&&!gameover)for(unsigned cell=0;cell<(select&&s.fixed_scene!=4?2048u:1024u);cell++)if(map[cell]==original[cell])map[cell]=authored[cell];
   // Author BE00's finite soundtrack label cells. Native soundtrack selection
   // is retained by the independent native remix service.
-  if(s.fixed_scene==1)for(unsigned cell=0;cell<4;cell++){map[cell]=uint8_t(0x5c+cell);map[16+cell]=mm12_dx::mm2_title_music_labels[(s.fixed_remix?0:4)+cell];}
+  if(s.fixed_scene==1)for(unsigned cell=0;cell<4;cell++){map[cell]=uint8_t(0x5c+cell);map[16+cell]=mm12_dx::mm2_title_music_labels.data()[(s.fixed_remix?0:4)+cell];}
   auto asset=[&](unsigned bank,unsigned address,unsigned count)->size_t{
    for(size_t i=0;i<data.records.size();i+=4)if(data.records[i]==bank&&address>=data.records[i+1]&&uint64_t(address)+count<=data.records[i+1]+data.records[i+2])return data.records[i+3]+address-data.records[i+1];
    return SIZE_MAX;
@@ -335,18 +325,18 @@ struct Mm2NativeMods::Impl {
   pixels.resize(160*144);background.assign(160*144,0);
   for(unsigned y=0;y<144;y++)for(unsigned x=0;x<160;x++){
    const auto& r=s.display_raster[y];bool window=(r.lcdc&32)&&y>=s.menu_wy&&x+7>=s.menu_wx;
-   unsigned wx=window?x+7-s.menu_wx:(x+r.scx)&255,wy=window?y-s.menu_wy:(y+r.scy)&255,base=window?((r.lcdc&64)?0x1c00:0x1800):((r.lcdc&8)?0x1c00:0x1800),cell=(wy>>3)*32+(wx>>3),map_cell=base-0x1800+cell;bool registered=credits_font&&map_cell==0x32f&&map[map_cell]==0x3c;unsigned tile=registered?0x70:map[map_cell],attr=castle?mm12_dx::mm2_castle_attributes[tile]:station?mm12_dx::mm2_station_attributes[tile]:gameover?mm12_dx::mm2_select_attributes[tile]:award?mm12_dx::mm2_getweapon_attributes[tile]:space?mm12_dx::mm2_space_background_attributes[tile]:select?mm12_dx::mm2_select_attributes[tile]:mm12_dx::mm2_title_attributes[tile];
+   unsigned wx=window?x+7-s.menu_wx:(x+r.scx)&255,wy=window?y-s.menu_wy:(y+r.scy)&255,base=window?((r.lcdc&64)?0x1c00:0x1800):((r.lcdc&8)?0x1c00:0x1800),cell=(wy>>3)*32+(wx>>3),map_cell=base-0x1800+cell;bool registered=credits_font&&map_cell==0x32f&&map[map_cell]==0x3c;unsigned tile=registered?0x70:map[map_cell],attr=castle?mm12_dx::mm2_castle_attributes.data()[tile]:station?mm12_dx::mm2_station_attributes.data()[tile]:gameover?mm12_dx::mm2_select_attributes.data()[tile]:award?mm12_dx::mm2_getweapon_attributes.data()[tile]:space?mm12_dx::mm2_space_background_attributes.data()[tile]:select?mm12_dx::mm2_select_attributes.data()[tile]:mm12_dx::mm2_title_attributes.data()[tile];
    unsigned at=(r.lcdc&16)?tile*16:unsigned(0x1000+int8_t(tile)*16),row=(wy&7)*2,bit=7-(wx&7);
    // Authored1:6206 changes the registered-mark cell9B2F from3C to70.
    // That explicit glyph uses authored data; ordinary clear cells stay blank.
    const auto* image=registered?data.colored.data()+registered_glyph:s.menu_vram+at;unsigned ink=((image[row]>>bit)&1)|(((image[row+1]>>bit)&1)<<1);background[y*160+x]=uint8_t(ink);
    // Author BD[C0]=1 selects the second complete64-byte title palette;
    // native E4 uses the first. Preserve its real random title flashes.
-   auto palette=castle?std::span<const uint8_t>(mm12_dx::mm2_castle_palettes+(r.bgp==0xc0?64:0),64):station?std::span<const uint8_t>(mm12_dx::mm2_station_palettes):gameover?std::span<const uint8_t>(mm12_dx::mm2_select_palettes):award?std::span<const uint8_t>(mm12_dx::mm2_getweapon_palettes):space?std::span<const uint8_t>(mm12_dx::mm2_space_background_palettes):select?(r.bgp==0xd8?std::span<const uint8_t>(mm12_dx::mm2_select_flash_palettes):std::span<const uint8_t>(mm12_dx::mm2_select_palettes)):(r.bgp==0xc0?std::span<const uint8_t>(mm12_dx::mm2_title_flash_palettes):std::span<const uint8_t>(mm12_dx::mm2_title_palettes));pixels[y*160+x]=rgb(palette,(attr&7)*8,ink,space||castle||station||award?0xe4:r.bgp);
+   auto palette=castle?mm12_dx::mm2_castle_palettes.values.subspan(r.bgp==0xc0?64:0,64):station?mm12_dx::mm2_station_palettes.values:gameover?mm12_dx::mm2_select_palettes.values:award?mm12_dx::mm2_getweapon_palettes.values:space?mm12_dx::mm2_space_background_palettes.values:select?(r.bgp==0xd8?mm12_dx::mm2_select_flash_palettes.values:mm12_dx::mm2_select_palettes.values):(r.bgp==0xc0?mm12_dx::mm2_title_flash_palettes.values:mm12_dx::mm2_title_palettes.values);pixels[y*160+x]=rgb(palette,(attr&7)*8,ink,space||castle||station||award?0xe4:r.bgp);
   }
   auto draw=[&](int ox,int oy,unsigned tile,uint8_t flags,const uint8_t* image,unsigned palette){
    for(int yy=0;yy<16;yy++){int y=oy+yy;if(y<0||y>=144)continue;const auto& r=s.display_raster[y];unsigned height=(r.lcdc&4)?16:8;if(!(r.lcdc&2)||unsigned(yy)>=height)continue;unsigned row=unsigned((flags&64)?int(height)-1-yy:yy)*2;const auto* tiles=image-(height==16?(tile&1)*16:0);
-    for(int xx=0;xx<8;xx++){int x=ox+xx;if(x<0||x>=160)continue;unsigned bit=unsigned((flags&32)?xx:7-xx),ink=((tiles[row]>>bit)&1)|(((tiles[row+1]>>bit)&1)<<1);if(!ink||((flags&128)&&background[y*160+x]))continue;auto colors=castle||station?std::span<const uint8_t>(s.fixed_object_palettes):award?std::span<const uint8_t>(mm12_dx::mm2_getweapon_object_palettes):s.fixed_scene==3||space?std::span<const uint8_t>(s.fixed_object_palettes):select?std::span<const uint8_t>(mm12_dx::mm2_select_object_palettes):std::span<const uint8_t>(mm12_dx::mm2_title_object_palettes);pixels[y*160+x]=rgb(colors,palette*8,ink,space||castle||station||award?0xe4:r.obp[(flags>>4)&1]);}
+    for(int xx=0;xx<8;xx++){int x=ox+xx;if(x<0||x>=160)continue;unsigned bit=unsigned((flags&32)?xx:7-xx),ink=((tiles[row]>>bit)&1)|(((tiles[row+1]>>bit)&1)<<1);if(!ink||((flags&128)&&background[y*160+x]))continue;auto colors=castle||station?std::span<const uint8_t>(s.fixed_object_palettes):award?std::span<const uint8_t>(mm12_dx::mm2_getweapon_object_palettes.values):s.fixed_scene==3||space?std::span<const uint8_t>(s.fixed_object_palettes):select?std::span<const uint8_t>(mm12_dx::mm2_select_object_palettes.values):std::span<const uint8_t>(mm12_dx::mm2_title_object_palettes.values);pixels[y*160+x]=rgb(colors,palette*8,ink,space||castle||station||award?0xe4:r.obp[(flags>>4)&1]);}
    }
   };
   // Native author allocations place added face pieces in free OAM tail slots,
@@ -365,7 +355,7 @@ struct Mm2NativeMods::Impl {
   if(!s.menu_valid||!(s.menu_lcdc&32)||s.menu_wx!=7)return {160,false,native};
   unsigned selected=std::min(13u,unsigned(s.menu_ram[0xfdf])),stage=std::min(9u,unsigned(s.menu_ram[0xf0a])),profile=data.profiles[stage];
   std::array<uint8_t,1024> map{},attributes{};std::copy_n(s.menu_vram+0x1c00,1024,map.begin());
-  for(unsigned row=3;row<18;row++)std::copy_n(mm12_dx::mm2_menu_attributes,20,attributes.begin()+row*32);
+  for(unsigned row=3;row<18;row++)std::copy_n(mm12_dx::mm2_menu_attributes.data(),20,attributes.begin()+row*32);
   // Original ownership is the sole availability source. The native author
   // service adds2x2 icons while retaining the original names and ammo bars.
   auto available=[&](unsigned weapon){if(!weapon)return true;if(weapon<4)return (s.menu_ram[0xfdd]&(1u<<(weapon-1)))!=0;if(weapon<12)return (s.menu_ram[0xfde]&(1u<<(weapon-4)))!=0;if(weapon==12)return (s.menu_ram[0xfdd]&8)!=0;return false;};
@@ -373,7 +363,7 @@ struct Mm2NativeMods::Impl {
   // Author3B2B moves each right-column native name+five-tile bar one cell.
   // Use actual original dynamic bars/flashes, then the authored finite data.
   for(unsigned weapon=0;weapon<14;weapon++)if(available(weapon)||weapon==13){
-   const auto* before=mm12_dx::mm2_menu_original_cells+weapon*4;const auto* after=mm12_dx::mm2_menu_cells+weapon*4;
+   const auto* before=mm12_dx::mm2_menu_original_cells.data()+weapon*4;const auto* after=mm12_dx::mm2_menu_cells.data()+weapon*4;
    unsigned source=(unsigned(before[0])<<8|before[1])-0x9c00,destination=(unsigned(after[0])<<8|after[1])-0x9c00;
    if(source+7>1024||destination+7>1024)throw std::runtime_error("Invalid authored pause cell binding");
    std::copy_n(original_map.begin()+source,7,map.begin()+destination);
@@ -385,14 +375,14 @@ struct Mm2NativeMods::Impl {
   }
   unsigned cell=0x60;
   for(unsigned weapon=0;weapon<14;weapon++){
-   if(available(weapon)||weapon==13){unsigned tile=mm12_dx::mm2_hud_icons[weapon];map[cell]=uint8_t(tile);map[cell+1]=uint8_t(tile+1);map[cell+32]=uint8_t(tile+16);map[cell+33]=uint8_t(tile+17);}
+   if(available(weapon)||weapon==13){unsigned tile=mm12_dx::mm2_hud_icons.data()[weapon];map[cell]=uint8_t(tile);map[cell+1]=uint8_t(tile+1);map[cell+32]=uint8_t(tile+16);map[cell+33]=uint8_t(tile+17);}
    if(weapon==selected){attributes[cell]=attributes[cell+1]=attributes[cell+32]=attributes[cell+33]=14;std::fill_n(attributes.begin()+cell+2,8,6);}
-   cell+=mm12_dx::mm2_menu_slot_steps[weapon];
+   cell+=mm12_dx::mm2_menu_slot_steps.data()[weapon];
   }
   // The native status band uses the authored per-tile attributes as well.
   for(unsigned row=0;row<2;row++)for(unsigned x=0;x<20;x++){unsigned cell=row*32+x;if(map[cell]==0x5d)map[cell]=0x73;attributes[cell]=data.attributes[profile*256+map[cell]];}
   // Native7600 also updates the real top status band for the selected entry.
-  unsigned icon=mm12_dx::mm2_hud_icons[selected];map[5]=uint8_t(icon);map[6]=uint8_t(icon+1);map[37]=uint8_t(icon+16);map[38]=uint8_t(icon+17);
+  unsigned icon=mm12_dx::mm2_hud_icons.data()[selected];map[5]=uint8_t(icon);map[6]=uint8_t(icon+1);map[37]=uint8_t(icon+16);map[38]=uint8_t(icon+17);
   attributes[5]=attributes[6]=attributes[37]=attributes[38]=14;
   for(unsigned row=0;row<2;row++)for(unsigned x=0;x<5;x++)attributes[row*32+x]=6;
   for(unsigned row=0;row<2;row++)for(unsigned x=7;x<20;x++)attributes[row*32+x]=uint8_t((x==12||x==13)&&row==0?6:7);
@@ -405,7 +395,7 @@ struct Mm2NativeMods::Impl {
    unsigned at=(raster.lcdc&16)?tile*16:unsigned(0x1000+int8_t(tile)*16),line=(wy&7)*2,bit=7-(wx&7);bool blank=base==0x1c00&&(tile==0x73||tile==0x5d);const auto* image=(attr&8)||blank?data.extra.data()+at:s.menu_vram+at;
    unsigned ink=((image[line]>>bit)&1)|(((image[line+1]>>bit)&1)<<1);
    background[y*160+x]=uint8_t(ink);
-   bool portrait=base==0x1c00&&cell<64&&((cell&31)==12||(cell&31)==13);pixels[y*160+x]=(attr&7)==6&&!portrait?rgb(mm12_dx::mm2_menu_palettes,selected*16+8,ink,raster.bgp):rgb(data.bg_pal,profile*64+(attr&7)*8,ink,raster.bgp);
+   bool portrait=base==0x1c00&&cell<64&&((cell&31)==12||(cell&31)==13);pixels[y*160+x]=(attr&7)==6&&!portrait?rgb(mm12_dx::mm2_menu_palettes.values,selected*16+8,ink,raster.bgp):rgb(data.bg_pal,profile*64+(attr&7)*8,ink,raster.bgp);
   }
   // Original partial-menu scrolling retains the actual player OAM. Keep it
   // until the original per-line LCDC policy hides it behind the opened menu.
@@ -417,7 +407,7 @@ struct Mm2NativeMods::Impl {
   }
   for(unsigned n=40;n-->0;){const auto* object=s.menu_oam+n*4;int ox=int(object[1])-8,oy=int(object[0])-16;const auto* image=s.menu_vram+object[2]*16;unsigned palette=s.object_attributes[((object[3]&16)?256:0)+object[2]]&7;
    for(int dy=0;dy<8;dy++){int y=oy+dy;if(y<0||y>=144)continue;const auto& raster=s.display_raster[y];if(!(raster.lcdc&2))continue;unsigned line=unsigned((object[3]&64)?7-dy:dy)*2;
-    for(int dx=0;dx<8;dx++){int x=ox+dx;if(x<0||x>=160)continue;unsigned bit=unsigned((object[3]&32)?dx:7-dx),ink=((image[line]>>bit)&1)|(((image[line+1]>>bit)&1)<<1);if(!ink||((object[3]&128)&&background[y*160+x]))continue;pixels[y*160+x]=palette?rgb(s.object_palettes,palette*8,ink,raster.obp[(object[3]>>4)&1]):rgb(mm12_dx::mm2_menu_palettes,selected*16,ink,raster.obp[(object[3]>>4)&1]);}
+    for(int dx=0;dx<8;dx++){int x=ox+dx;if(x<0||x>=160)continue;unsigned bit=unsigned((object[3]&32)?dx:7-dx),ink=((image[line]>>bit)&1)|(((image[line+1]>>bit)&1)<<1);if(!ink||((object[3]&128)&&background[y*160+x]))continue;pixels[y*160+x]=palette?rgb(s.object_palettes,palette*8,ink,raster.obp[(object[3]>>4)&1]):rgb(mm12_dx::mm2_menu_palettes.values,selected*16,ink,raster.obp[(object[3]>>4)&1]);}
    }
   }
   return {160,false,pixels};
@@ -449,7 +439,7 @@ Mm2NativeMods::Mm2NativeMods(std::span<const NativeFeature> features,bool):impl_
 #endif
  for(const auto& f:features){
   if(f.plugin=="gbcllr.mm2.adaptive-view"){impl_->requested=f.view_width;impl_->width=f.view_width<0?256:f.view_width;impl_->flicker=f.no_flicker;impl_->smooth=f.smooth_gameplay;impl_->cycling=f.weapon_cycle;}
-  if(f.colorization&&f.asset_input!=GBCLLR_MM12_DX_ASSET_ID)throw std::runtime_error("Mega Man II DX presentation asset pin mismatch");
+  if(f.colorization&&f.asset_input!=native_data_identity("mm2-dx"))throw std::runtime_error("Mega Man II DX presentation asset pin mismatch");
   impl_->color|=f.colorization;
  }
  if(impl_->color&&impl_->data.records.empty())throw std::runtime_error("Mega Man II DX requires its pinned native presentation assets");
@@ -493,14 +483,14 @@ void Mm2NativeMods::instruction(ModContext& c,std::span<uint16_t,6> cpu,std::spa
  if(pc==0x39a0||pc==0x2ac7){std::fill_n(s.shot_valid,4,0);s.current_shot=255;s.shot_overlap=0;}
  if(pc==0x05d2){s.fixed_scene=5;s.gameplay=0;s.frame.valid=s.dma.valid=s.display.valid=0;s.pending=0;
  #if GBCLLR_MM12_DX_ASSETS
-  if(p.color){std::copy_n(mm12_dx::mm2_space_object_attributes,256,s.object_attributes);std::copy_n(mm12_dx::mm2_space_object_palettes,64,s.object_palettes);std::fill_n(s.face_index,256,0);std::copy_n(mm12_dx::mm2_space_face_records,24,s.face_records+0xc8);s.face_index[0xa7]=0xc8;s.face_index[0xad]=0xcc;s.face_index[0xae]=0xd0;}
+  if(p.color){std::copy_n(mm12_dx::mm2_space_object_attributes.data(),256,s.object_attributes);std::copy_n(mm12_dx::mm2_space_object_palettes.data(),64,s.object_palettes);std::fill_n(s.face_index,256,0);std::copy_n(mm12_dx::mm2_space_face_records.data(),24,s.face_records+0xc8);s.face_index[0xa7]=0xc8;s.face_index[0xad]=0xcc;s.face_index[0xae]=0xd0;}
  #endif
  }
  if(pc==0x375c)s.menu=1;
  if(pc==0x2b99)s.fixed_scene=1;
  if(pc==0x2c0c){s.fixed_scene=2;s.gameplay=0;s.frame.valid=s.dma.valid=s.display.valid=0;s.pending=0;
  #if GBCLLR_MM12_DX_ASSETS
-  if(p.color){std::copy_n(p.data.obj_attributes.data(),512,s.object_attributes);std::copy_n(mm12_dx::mm2_select_object_palettes,64,s.object_palettes);std::copy_n(p.data.face_index.data(),256,s.face_index);std::copy_n(p.data.face_records.data(),256,s.face_records);s.object_attributes[0x26]=s.object_attributes[0x27]=1;s.object_attributes[256+0x3f]=2;}
+  if(p.color){std::copy_n(p.data.obj_attributes.data(),512,s.object_attributes);std::copy_n(mm12_dx::mm2_select_object_palettes.data(),64,s.object_palettes);std::copy_n(p.data.face_index.data(),256,s.face_index);std::copy_n(p.data.face_records.data(),256,s.face_records);s.object_attributes[0x26]=s.object_attributes[0x27]=1;s.object_attributes[256+0x3f]=2;}
  #endif
  }
  if(pc==0x2d15)s.fixed_scene=3;
@@ -525,7 +515,7 @@ void Mm2NativeMods::instruction(ModContext& c,std::span<uint16_t,6> cpu,std::spa
  if(pc==0x053c||pc==0x0567||pc==0x0586){
   s.fixed_scene=p.color?(pc==0x053c?8:pc==0x0567?9:10):0;s.fixed_valid=0;s.gameplay=0;s.pending=0;s.frame.valid=s.dma.valid=s.display.valid=0;
  #if GBCLLR_MM12_DX_ASSETS
-  if(p.color&&pc==0x053c){std::copy_n(mm12_dx::mm2_castle_object_attributes,128,s.object_attributes);std::copy_n(mm12_dx::mm2_castle_object_palettes,64,s.object_palettes);std::fill_n(s.face_index,256,0);}
+  if(p.color&&pc==0x053c){std::copy_n(mm12_dx::mm2_castle_object_attributes.data(),128,s.object_attributes);std::copy_n(mm12_dx::mm2_castle_object_palettes.data(),64,s.object_palettes);std::fill_n(s.face_index,256,0);}
  #endif
  }
  if(pc==0x0508){s.fixed_scene=7;s.fixed_valid=0;s.gameplay=0;s.pending=0;s.frame.valid=s.dma.valid=s.display.valid=0;}
@@ -683,12 +673,12 @@ ModView Mm2NativeMods::render(ModContext&,std::span<const uint32_t> native){
  std::array<uint8_t,0x800> cached_tiles;std::copy_n(f.vram+0x1800,cached_tiles.size(),cached_tiles.begin());
 #if GBCLLR_MM12_DX_ASSETS
  if(p.color&&f.stage<10)for(unsigned block=0;block<64;++block){unsigned base=f.stage*256+block*4;
-  if(std::equal(mm12_dx::mm2_original_blocks+base,mm12_dx::mm2_original_blocks+base+4,mm12_dx::mm2_blocks+base))continue;
+  if(std::equal(mm12_dx::mm2_original_blocks.data()+base,mm12_dx::mm2_original_blocks.data()+base+4,mm12_dx::mm2_blocks.data()+base))continue;
   // Authored variants are unambiguous for complete four-tile metatiles,
   // including the stages whose individual native tile IDs are ambiguous.
   for(unsigned map:{0u,0x400u})for(unsigned y=0;y<32;y+=2)for(unsigned x=0;x<32;x+=2){unsigned at=map+y*32+x;
    if(f.vram[0x1800+at]!=f.blocks[block*4]||f.vram[0x1800+at+32]!=f.blocks[block*4+1]||f.vram[0x1800+at+1]!=f.blocks[block*4+2]||f.vram[0x1800+at+33]!=f.blocks[block*4+3])continue;
-   for(unsigned cell=0;cell<4;++cell){unsigned tile=at+(cell&1)*32+(cell>>1);if(cached_tiles[tile]==mm12_dx::mm2_original_blocks[base+cell])cached_tiles[tile]=mm12_dx::mm2_blocks[base+cell];}
+   for(unsigned cell=0;cell<4;++cell){unsigned tile=at+(cell&1)*32+(cell>>1);if(cached_tiles[tile]==mm12_dx::mm2_original_blocks.data()[base+cell])cached_tiles[tile]=mm12_dx::mm2_blocks.data()[base+cell];}
   }
  }
 #endif
@@ -701,7 +691,7 @@ ModView Mm2NativeMods::render(ModContext&,std::span<const uint32_t> native){
    if(worldx<f.bound_left||worldx>=f.bound_right||worldx<0||worldx>=4096)continue;
    unsigned block=f.map[(worldy>>4)*256+(worldx>>4)],block_cell=(block&63)*4+((worldx&8)?2:0)+((worldy&8)?1:0);tile=f.blocks[block_cell];
 #if GBCLLR_MM12_DX_ASSETS
-   if(p.color&&f.stage<10&&tile==mm12_dx::mm2_original_blocks[f.stage*256+block_cell])tile=mm12_dx::mm2_blocks[f.stage*256+block_cell];
+   if(p.color&&f.stage<10&&tile==mm12_dx::mm2_original_blocks.data()[f.stage*256+block_cell])tile=mm12_dx::mm2_blocks.data()[f.stage*256+block_cell];
 #endif
   }
   const auto& planes=p.s.display_planes[y];unsigned shade=((planes[tile*2]>>bit)&1)|(((planes[tile*2+1]>>bit)&1)<<1);
@@ -723,11 +713,11 @@ ModView Mm2NativeMods::render(ModContext&,std::span<const uint32_t> native){
    unsigned wx=x+7-r.wx,wy=y-r.wy,cell=(wy>>3)*32+(wx>>3),base=(r.lcdc&64)?0x1c00:0x1800;if(base!=0x1c00||cell>=64)continue;
    unsigned tile=f.vram[base+cell],attr=p.data.attributes[profile*256+tile],column=cell&31;
    if(column<5){if(tile==0x5d)tile=0x73;attr=6;}
-   else if(column==5||column==6){tile=mm12_dx::mm2_hud_icons[f.weapon]+(column-5)+(cell>=32?16:0);attr=14;}
+   else if(column==5||column==6){tile=mm12_dx::mm2_hud_icons.data()[f.weapon]+(column-5)+(cell>=32?16:0);attr=14;}
    else if(tile==0x5d){tile=0x73;attr=p.data.attributes[profile*256+tile];}
    if(column>=7)attr=uint8_t((column==12||column==13)&&wy<8?6:7);
    unsigned at=(r.lcdc&16)?tile*16:unsigned(0x1000+int8_t(tile)*16),row=(wy&7)*2,bit=7-(wx&7);const auto* image=(attr&8)||tile==0x73?p.data.extra.data()+at:f.vram+at;
-   unsigned ink=((image[row]>>bit)&1)|(((image[row+1]>>bit)&1)<<1);bool portrait=column==12||column==13;p.pixels[y*width+hudx+x]=(attr&7)==6&&!portrait?p.rgb(mm12_dx::mm2_menu_palettes,f.weapon*16+8,ink,r.bgp):p.rgb(p.data.bg_pal,profile*64+(attr&7)*8,ink,r.bgp);
+   unsigned ink=((image[row]>>bit)&1)|(((image[row+1]>>bit)&1)<<1);bool portrait=column==12||column==13;p.pixels[y*width+hudx+x]=(attr&7)==6&&!portrait?p.rgb(mm12_dx::mm2_menu_palettes.values,f.weapon*16+8,ink,r.bgp):p.rgb(p.data.bg_pal,profile*64+(attr&7)*8,ink,r.bgp);
   }
  }
 #endif

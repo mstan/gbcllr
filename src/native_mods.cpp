@@ -624,7 +624,7 @@ NativeMods::NativeMods(std::string_view rom,std::span<const NativeFeature> featu
   gen2_=std::make_unique<Gen2NativeMods>(rom,features[0],model_cgb);return;
  }
  if(features[0].plugin=="gbcllr.sml2.adaptive-view") {
-  if(rom!="42045a1642f77b568534ab85b9db93c8a33d2b95c38ae84c987f497e8d52f97f")throw std::runtime_error("SML2 native package does not target this exact ROM");
+  if(rom!="5450dce1bd0c073964c374b5b5b5729dce8d00f2e807892c34af32b8bce1392e")throw std::runtime_error("SML2 native package requires the original English V1.0 cartridge");
 #if !GBCLLR_OBSERVED_DISPLAY
   if(features[0].colorization)throw std::runtime_error("SML2 colorization requires the observed display service; rebuild with SML2 color assets and GBCLLR_DISPLAY_SERVICE=AUTO or OBSERVED");
 #endif
@@ -646,14 +646,15 @@ NativeMods::NativeMods(std::string_view rom,std::span<const NativeFeature> featu
 }
 NativeMods::~NativeMods()=default;
 bool NativeMods::has_coop()const{return bool(coop_);}
-bool NativeMods::uses_instruction_service()const{return bool(megaman_)||bool(coop_)||bool(controls_)||(impl_&&impl_->smooth_gameplay);}
+bool NativeMods::uses_instruction_service()const{return bool(megaman_)||bool(coop_)||bool(controls_)||(gen1_&&gen1_->uses_instruction_service())||(impl_&&impl_->smooth_gameplay);}
 void NativeMods::virtual_inputs(uint8_t a,uint8_t b){if(megaman_)megaman_->inputs(a,b);if(controls_){controls_->inputs(a,b);if(coop_&&coop_->menus_active())controls_->discard_pending();}}
 void NativeMods::coop_inputs(uint8_t a,uint8_t b){if(coop_)coop_->inputs(a,b);}
-std::span<const uint16_t> NativeMods::instruction_sites()const{return megaman_?megaman_->instruction_sites():std::span<const uint16_t>{};}
+std::span<const uint16_t> NativeMods::instruction_sites()const{return megaman_?megaman_->instruction_sites():gen1_?gen1_->instruction_sites():std::span<const uint16_t>{};}
 std::span<const uint16_t> NativeMods::read_sites()const{return megaman_?megaman_->read_sites():std::span<const uint16_t>{};}
-bool NativeMods::poll_instructions()const{return !megaman_||megaman_->poll_instructions();}
+bool NativeMods::poll_instructions()const{return megaman_?megaman_->poll_instructions():!gen1_;}
 void NativeMods::coop_instruction(ModContext& c,std::span<uint16_t,6> cpu,std::span<uint8_t> ram,std::span<uint8_t> hram){
  if(megaman_){megaman_->instruction(c,cpu,ram,hram);return;}
+ if(gen1_){gen1_->instruction(c,cpu,ram);return;}
  // 00:0711 is the original completed-work VBlank wait. A display scanline
  // can interrupt either player's producer; publish only the whole native list.
  if(impl_&&impl_->atomic_sprites&&cpu[5]==0x0711&&(!coop_||!coop_->menus_active())){
