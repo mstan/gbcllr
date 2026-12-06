@@ -37,6 +37,7 @@ const NativeDataKind& data_kind(std::string_view name){
     throw std::runtime_error("Unsupported native game-data service: "+std::string(name));
 }
 std::string hex(std::span<const uint8_t> bytes){constexpr char digits[]="0123456789abcdef";std::string out;for(auto v:bytes){out+=digits[v>>4];out+=digits[v&15];}return out;}
+std::string path_text(const std::filesystem::path& path){auto text=path.u8string();return {text.begin(),text.end()};}
 uint64_t number(std::span<const uint8_t> data,size_t at,unsigned width){
     if(at>data.size()||width>data.size()-at)throw std::runtime_error("Truncated native presentation data");
     uint64_t value=0;for(unsigned i=0;i<width;++i)value|=uint64_t(data[at+i])<<(8*i);return value;
@@ -68,7 +69,7 @@ void run_reader(const std::vector<std::filesystem::path>& args,const std::filesy
     PROCESS_INFORMATION process{};bool started=CreateProcessW(args.front().c_str(),command.data(),nullptr,nullptr,TRUE,CREATE_NO_WINDOW,nullptr,nullptr,&startup,&process);CloseHandle(output);
     if(!started)throw std::runtime_error("The application's game-data helper is missing or cannot start");
     CloseHandle(process.hThread);WaitForSingleObject(process.hProcess,INFINITE);DWORD code=1;GetExitCodeProcess(process.hProcess,&code);CloseHandle(process.hProcess);
-    if(code)throw std::runtime_error("Could not prepare the game's extra graphics; see "+log.string());
+    if(code)throw std::runtime_error("Could not prepare the game's extra graphics; see "+path_text(log));
 #else
     auto child=fork();if(child<0)throw std::runtime_error("Cannot start game data preparation");
     if(!child){FILE* output=std::freopen(log.c_str(),"w",stdout);if(!output)_exit(127);dup2(fileno(output),STDERR_FILENO);
@@ -77,7 +78,7 @@ void run_reader(const std::vector<std::filesystem::path>& args,const std::filesy
         if(setenv("LD_LIBRARY_PATH",libraries.c_str(),1))_exit(127);
         std::vector<std::string> strings;for(const auto& arg:args)strings.push_back(arg.string());std::vector<char*> argv;for(auto& arg:strings)argv.push_back(arg.data());argv.push_back(nullptr);execv(argv[0],argv.data());_exit(127);}
     int status=0;while(waitpid(child,&status,0)<0){if(errno!=EINTR)throw std::runtime_error("Cannot wait for game data preparation");}
-    if(!WIFEXITED(status)||WEXITSTATUS(status))throw std::runtime_error("Could not prepare the game's extra graphics; see "+log.string());
+    if(!WIFEXITED(status)||WEXITSTATUS(status))throw std::runtime_error("Could not prepare the game's extra graphics; see "+path_text(log));
 #endif
 }
 }
