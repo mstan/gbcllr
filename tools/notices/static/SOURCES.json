@@ -1,0 +1,585 @@
+{
+ "about": "Third-party code statically inside the shipped Windows game program (gbcllr-run.exe). Ported by approach from ndsrecomp tools/notices/static/SOURCES.json. A family whose pattern (Python regular expression over the program bytes, COFF string table included) matches needs a reviewed component of that family whose evidence matches and whose engine-relative source checks hold (sha256_lf: SHA-256 with CRLF folded to LF); else packaging refuses. Notices are committed upstream texts here (file; sha256 of the committed bytes, upstream URL) or engine licence texts the packager stages (staged; sha256_lf of the upstream text at the pinned commit). release_programs lists components each program must show, so a build whose evidence disappears refuses instead of passing silently. The unreviewed families come from the ndsrecomp catalogue and only detect unexpected libraries.",
+ "texts": {
+  "imgui-1.91.9b-LICENSE.txt": {
+   "component": "Dear ImGui",
+   "version": "1.91.9b",
+   "sha256": "c80c5789748d955c4a650562baa0d750494e2c7128c2ca66aaebe2e3c4e198bf",
+   "upstream": "https://raw.githubusercontent.com/ocornut/imgui/v1.91.9b/LICENSE.txt"
+  },
+  "stb-LICENSE.txt": {
+   "component": "stb (stb_image 2.27, stb_image_write 1.16, stb_truetype 1.26; Dear ImGui imstb_* copies)",
+   "version": "LICENSE blob of 49cbedfab6623f38a8fa65b32d10ab4b2fefd872",
+   "sha256": "bebfe904b14301657e4e5d655c811d51fd31b97c455b9cc2d8600d6bac6cff63",
+   "upstream": "https://raw.githubusercontent.com/nothings/stb/af1a5bc352164740c1cc1354942b1c6b72eacb8a/LICENSE",
+   "also": "identical at 6e9f34d5429cf16790ec43c9bac3f1ee4ad1f760 and 49cbedfab6623f38a8fa65b32d10ab4b2fefd872; vendored stb_image.h equals af1a5bc, stb_image_write.h and stb_truetype.h equal 6e9f34d (line endings aside)"
+  },
+  "tinyfiledialogs-3.21.3-notice.txt": {
+   "component": "tinyfiledialogs",
+   "version": "3.21.3",
+   "sha256": "dc4db0367e18812bf862e1c41ea60481d5189fe023c7e9132b829dd8a0a26561",
+   "upstream": "https://sourceforge.net/p/tinyfiledialogs/code/ci/4a8dbdaab18b65dda28ee7bf1f06ec9e9520e73f/tree/tinyfiledialogs.c",
+   "excerpt": "lines 1-50 (copyright and licence header) of tinyfiledialogs.c at commit 4a8dbdaab18b65dda28ee7bf1f06ec9e9520e73f (v3.21.3); upstream has no standalone licence file. Identical to lines 1-50 of the vendored third_party/recomp-ui/src/third_party/tinyfiledialogs.c (line endings aside); same file as snesrecomp tools/release/licenses/static/tinyfiledialogs-3.21.3-notice.txt"
+  },
+  "libjuice-1.7.2-LICENSE": {
+   "component": "libjuice",
+   "version": "1.7.2",
+   "sha256": "fab3dd6bdab226f1c08630b1dd917e11fcb4ec5e1e020e2c16f83a0a13863e85",
+   "upstream": "https://raw.githubusercontent.com/paullouisageneau/libjuice/v1.7.2/LICENSE"
+  }
+ },
+ "families": {
+  "tinyfiledialogs": [
+   "tinyfd_",
+   "tiny file dialogs"
+  ],
+  "stb_image": [
+   "stbi__"
+  ],
+  "stb_image_write": [
+   "stbiw__",
+   "stbi_write_"
+  ],
+  "stb_truetype": [
+   "stbtt_"
+  ],
+  "stb_rect_pack": [
+   "stbrp_"
+  ],
+  "stb_textedit": [
+   "stb_textedit_",
+   "STB_TEXTEDIT"
+  ],
+  "imgui": [
+   "Dear ImGui",
+   "N5ImGui",
+   "ImGui::"
+  ],
+  "xxhash": [
+   "XXH(?:32|64|128)\\b",
+   "XXH3_"
+  ],
+  "glad": [
+   "gladLoadGL"
+  ],
+  "tomlplusplus": [
+   "N4toml"
+  ],
+  "fmt": [
+   "N3fmt"
+  ],
+  "mcl": [
+   "N3mcl"
+  ],
+  "robin-map": [
+   "N3tsl"
+  ],
+  "xbyak": [
+   "N5Xbyak"
+  ],
+  "zydis": [
+   "Zydis[A-Z][a-z]"
+  ],
+  "zycore": [
+   "Zyan[A-Z][a-z]+(?:Init|Append|Destroy)",
+   "Zycore"
+  ],
+  "dynarmic": [
+   "N8Dynarmic"
+  ],
+  "boost": [
+   "N5boost"
+  ],
+  "melonds": [
+   "N7melonDS"
+  ],
+  "libslirp": [
+   "slirp_(?:new|input|pollfds_fill)",
+   "libslirp"
+  ],
+  "freebios": [
+   "freebios_arm[79]"
+  ],
+  "zlib": [
+   "(?:in|de)flate \\d+\\.\\d+(?:\\.\\d+)? Copyright",
+   "incorrect header check",
+   "zlib-ng"
+  ],
+  "libpng": [
+   "libpng"
+  ],
+  "lz4": [
+   "LZ4_compress",
+   "LZ4_decompress"
+  ],
+  "zstd": [
+   "ZSTD_"
+  ],
+  "openssl": [
+   "OpenSSL \\d",
+   "OPENSSL_init"
+  ],
+  "sqlite": [
+   "SQLite format 3"
+  ],
+  "libjpeg": [
+   "libjpeg"
+  ],
+  "freetype": [
+   "FT_Init_FreeType"
+  ],
+  "harfbuzz": [
+   "hb_buffer_create"
+  ],
+  "lua": [
+   "lua_pcall",
+   "Lua \\d\\.\\d"
+  ],
+  "capstone": [
+   "cs_disasm"
+  ],
+  "nlohmann-json": [
+   "N8nlohmann"
+  ],
+  "spdlog": [
+   "N6spdlog"
+  ],
+  "miniz": [
+   "mz_inflate",
+   "miniz"
+  ],
+  "libpcap": [
+   "libpcap version"
+  ],
+  "SDL-static": [
+   "SDL_hid_init",
+   "SDL_JoystickDriver"
+  ],
+  "lodepng": [
+   "lodepng"
+  ],
+  "enet": [
+   "enet_host_create"
+  ],
+  "libuv": [
+   "uv_loop_init"
+  ],
+  "cubeb": [
+   "cubeb_init"
+  ],
+  "sameboy": [
+   "\\bGB_(?:advance_cycles|STAT_update|init|reset|run|apu_[a-z_]+|set_[a-z_]+)\\b"
+  ],
+  "recomp-ui": [
+   "\\brecomp_launcher_run_window\\b",
+   "\\brui_[a-z]+_binds_init\\b",
+   "\\blauncher_model_[a-z_]+"
+  ],
+  "rbengine": [
+   "\\brbe_snap_ring_[a-z_]+"
+  ],
+  "recomp-net": [
+   "\\brnet_[a-z_]+"
+  ],
+  "libjuice": [
+   "\\bjuice_(?:create|destroy|get_selected_addresses|hash_sha256|log_write)\\b",
+   "libjuice"
+  ],
+  "picohash": [
+   "_picohash_(?:md5|sha1|sha256)"
+  ],
+  "boost-context": [
+   "\\bgbcllr_context_(?:jump|make)\\b",
+   "\\b(?:jump|make)_fcontext\\b"
+  ],
+  "gbarecomp-renderer": [
+   "IndexedTileSurface"
+  ],
+  "recomp-persistence-core": [
+   "\\brecomp_(?:atomic_file_[a-z]+|file_create_exclusive|persist_[a-z]+)\\b"
+  ],
+  "recomp-diagnostics-core": [
+   "\\brecomp_replay_[a-z_]+",
+   "\\bdiagnostics_server_[a-z_]+",
+   "N6recomp11diagnostics"
+  ],
+  "recomp-mod-core": [
+   "\\brmod_(?:crc32|sha256)[a-z_]*",
+   "N6recomp4mods"
+  ]
+ },
+ "components": {
+  "sameboy-eb4c47eb": {
+   "families": [
+    "sameboy"
+   ],
+   "version": "eb4c47ebf58cf93261620bfe138b650979f94049 (vendored Core)",
+   "license": "MIT (Expat)",
+   "url": "https://github.com/LIJI32/SameBoy/tree/eb4c47ebf58cf93261620bfe138b650979f94049",
+   "source": [
+    {
+     "path": "third_party/sameboy/LICENSE",
+     "sha256_lf": "875b2c940181c315fa99ce5292326b985a43cdc4e878b38995066d6b495ff151"
+    },
+    {
+     "path": "donors.lock.json",
+     "contains": "eb4c47ebf58cf93261620bfe138b650979f94049"
+    }
+   ],
+   "notices": [
+    {
+     "staged": "licenses/SameBoy.txt",
+     "sha256_lf": "875b2c940181c315fa99ce5292326b985a43cdc4e878b38995066d6b495ff151",
+     "upstream": "https://raw.githubusercontent.com/LIJI32/SameBoy/eb4c47ebf58cf93261620bfe138b650979f94049/LICENSE"
+    }
+   ]
+  },
+  "imgui-1.91.9b": {
+   "families": [
+    "imgui"
+   ],
+   "version": "1.91.9b",
+   "license": "MIT",
+   "url": "https://github.com/ocornut/imgui/tree/v1.91.9b",
+   "evidence": [
+    "Dear ImGui 1\\.91\\.9b"
+   ],
+   "source": [
+    {
+     "path": "third_party/recomp-ui/src/third_party/imgui/imgui.h",
+     "contains": "#define IMGUI_VERSION       \"1.91.9b\""
+    }
+   ],
+   "notices": [
+    {
+     "file": "imgui-1.91.9b-LICENSE.txt"
+    }
+   ]
+  },
+  "stb_image-2.27": {
+   "families": [
+    "stb_image"
+   ],
+   "version": "2.27",
+   "license": "MIT or public domain (stb)",
+   "url": "https://github.com/nothings/stb",
+   "source": [
+    {
+     "path": "third_party/recomp-ui/src/third_party/stb_image.h",
+     "sha256_lf": "91f435e0fc6a620018b878b9859c74dff60d28046f87e649191ad6f35a98c722"
+    }
+   ],
+   "notices": [
+    {
+     "file": "stb-LICENSE.txt"
+    }
+   ]
+  },
+  "stb_image_write-1.16": {
+   "families": [
+    "stb_image_write"
+   ],
+   "version": "1.16",
+   "license": "MIT or public domain (stb)",
+   "url": "https://github.com/nothings/stb",
+   "source": [
+    {
+     "path": "third_party/recomp-ui/src/third_party/stb_image_write.h",
+     "sha256_lf": "cbd5f0ad7a9cf4468affb36354a1d2338034f2c12473cf1a8e32053cb6914a05"
+    }
+   ],
+   "notices": [
+    {
+     "file": "stb-LICENSE.txt"
+    }
+   ]
+  },
+  "stb_truetype-1.26": {
+   "families": [
+    "stb_truetype"
+   ],
+   "version": "1.26",
+   "license": "MIT or public domain (stb)",
+   "url": "https://github.com/nothings/stb",
+   "source": [
+    {
+     "path": "third_party/recomp-ui/src/third_party/stb_truetype.h",
+     "sha256_lf": "ecd30b05e0dd4fea3a13c26810dd9e1992dc379049482c393d5a19e6b5090aab"
+    }
+   ],
+   "notices": [
+    {
+     "file": "stb-LICENSE.txt"
+    }
+   ]
+  },
+  "imgui-stb-1.91.9b": {
+   "families": [
+    "stb_truetype",
+    "stb_rect_pack",
+    "stb_textedit"
+   ],
+   "version": "imstb_* of Dear ImGui 1.91.9b",
+   "license": "MIT or public domain (stb)",
+   "url": "https://github.com/ocornut/imgui/tree/v1.91.9b",
+   "source": [
+    {
+     "path": "third_party/recomp-ui/src/third_party/imgui/imstb_truetype.h",
+     "sha256_lf": "87f08919ae8e7223451d0e9d06b62829075d3e920c9e6ad436db9d7e7427ffce"
+    },
+    {
+     "path": "third_party/recomp-ui/src/third_party/imgui/imstb_rectpack.h",
+     "sha256_lf": "2efa3d5f7d003c19743b15155dad9f46d9f9fc783a18893d703b431d3c990972"
+    },
+    {
+     "path": "third_party/recomp-ui/src/third_party/imgui/imstb_textedit.h",
+     "sha256_lf": "77010e494caf72c178b573569612aec409d24380409676325a31d02de0ec64b7"
+    }
+   ],
+   "notices": [
+    {
+     "file": "stb-LICENSE.txt"
+    }
+   ]
+  },
+  "tinyfiledialogs-3.21.3": {
+   "families": [
+    "tinyfiledialogs"
+   ],
+   "version": "3.21.3",
+   "license": "Zlib",
+   "url": "https://sourceforge.net/p/tinyfiledialogs/code/ci/4a8dbdaab18b65dda28ee7bf1f06ec9e9520e73f/tree/",
+   "source": [
+    {
+     "path": "third_party/recomp-ui/src/third_party/tinyfiledialogs.c",
+     "sha256_lf": "08a6f1e82c2dc88e90e21f279ccf75c96ad6ae860e60f5cdbc7c6e0419e35e54"
+    }
+   ],
+   "notices": [
+    {
+     "file": "tinyfiledialogs-3.21.3-notice.txt"
+    }
+   ]
+  },
+  "recomp-ui-4ef33ae": {
+   "families": [
+    "recomp-ui"
+   ],
+   "version": "4ef33ae48817db042e18a702ae9ae4b3cb08b46f",
+   "license": "MIT",
+   "url": "https://github.com/RetroPortingToolKit/recomp-ui/tree/4ef33ae48817db042e18a702ae9ae4b3cb08b46f",
+   "source": [
+    {
+     "path": "third_party/recomp-ui/LICENSE",
+     "sha256_lf": "676252c9efb0849cc08cdba279318b4d62ae144c19a52a0aa7ab5ca845ae5ddc"
+    }
+   ],
+   "notices": [
+    {
+     "staged": "licenses/recomp-ui.txt",
+     "sha256_lf": "676252c9efb0849cc08cdba279318b4d62ae144c19a52a0aa7ab5ca845ae5ddc",
+     "upstream": "https://raw.githubusercontent.com/RetroPortingToolKit/recomp-ui/4ef33ae48817db042e18a702ae9ae4b3cb08b46f/LICENSE"
+    }
+   ]
+  },
+  "rbengine-2a03e73": {
+   "families": [
+    "rbengine"
+   ],
+   "version": "2a03e73693acee0fb78076ea058642c931bef12e (vendored)",
+   "license": "MIT",
+   "url": "https://github.com/RetroPortingToolKit/rbengine/tree/2a03e73693acee0fb78076ea058642c931bef12e",
+   "source": [
+    {
+     "path": "third_party/rbengine/LICENSE",
+     "sha256_lf": "3d1abf9e12bf0de1d7ff86407eb151796feb1b44f5d6d2a4cc21333f79870603"
+    }
+   ],
+   "notices": [
+    {
+     "staged": "licenses/rbengine.txt",
+     "sha256_lf": "3d1abf9e12bf0de1d7ff86407eb151796feb1b44f5d6d2a4cc21333f79870603",
+     "upstream": "https://raw.githubusercontent.com/RetroPortingToolKit/rbengine/2a03e73693acee0fb78076ea058642c931bef12e/LICENSE"
+    }
+   ]
+  },
+  "recomp-net-b37480c": {
+   "families": [
+    "recomp-net"
+   ],
+   "version": "b37480c2253a47c5dc40ffa8c9c116f8d6aecc9d (v0.1.18)",
+   "license": "MIT",
+   "url": "https://github.com/RetroPortingToolKit/recomp-net/tree/b37480c2253a47c5dc40ffa8c9c116f8d6aecc9d",
+   "source": [
+    {
+     "path": "third_party/recomp-net/LICENSE",
+     "sha256_lf": "cc98a0caf9b8279f318a1befb17b530433ad647375d789f211e0223d4697a882"
+    }
+   ],
+   "notices": [
+    {
+     "staged": "licenses/recomp-net-LICENSE",
+     "sha256_lf": "cc98a0caf9b8279f318a1befb17b530433ad647375d789f211e0223d4697a882",
+     "upstream": "https://raw.githubusercontent.com/RetroPortingToolKit/recomp-net/b37480c2253a47c5dc40ffa8c9c116f8d6aecc9d/LICENSE"
+    }
+   ]
+  },
+  "libjuice-1.7.2": {
+   "families": [
+    "libjuice",
+    "picohash"
+   ],
+   "version": "1.7.2",
+   "license": "MPL-2.0 (picohash.h inside it: public domain, Kazuho Oku)",
+   "url": "https://github.com/paullouisageneau/libjuice/archive/refs/tags/v1.7.2.tar.gz",
+   "source": [
+    {
+     "path": "third_party/recomp-net/CMakeLists.txt",
+     "contains": "75159867c4a5a689a6559e11aa0d30c9eba12ce73a4ae3d898b521467e1f635d"
+    }
+   ],
+   "notices": [
+    {
+     "file": "libjuice-1.7.2-LICENSE"
+    }
+   ]
+  },
+  "boost-context-1.90.0": {
+   "families": [
+    "boost-context"
+   ],
+   "version": "1.90.0 (x86_64 fcontext assembly)",
+   "license": "BSL-1.0",
+   "url": "https://github.com/boostorg/context/tree/boost-1.90.0/src/asm",
+   "source": [
+    {
+     "path": "third_party/boost-context/UPSTREAM.json",
+     "contains": "Boost.Context 1.90.0"
+    }
+   ],
+   "notices": [
+    {
+     "staged": "licenses/boost-context-LICENSE_1_0.txt",
+     "sha256_lf": "c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566",
+     "upstream": "https://raw.githubusercontent.com/boostorg/boost/boost-1.90.0/LICENSE_1_0.txt"
+    }
+   ]
+  },
+  "gbarecomp-renderer-92b26b2": {
+   "families": [
+    "gbarecomp-renderer"
+   ],
+   "version": "92b26b28bcae84ad55a6bee8abd3ad3750a8906f (adapted surface/span strategies)",
+   "license": "PolyForm-Noncommercial-1.0.0",
+   "url": "https://github.com/mstan/gbarecomp/tree/92b26b28bcae84ad55a6bee8abd3ad3750a8906f",
+   "source": [
+    {
+     "path": "third_party/gbarecomp-renderer/LICENSE",
+     "sha256_lf": "168689b754213aaa4f64b974ecfb15203b31f46b824ef436482cdb4a88a35b50"
+    }
+   ],
+   "notices": [
+    {
+     "staged": "licenses/gbarecomp-renderer.txt",
+     "sha256_lf": "168689b754213aaa4f64b974ecfb15203b31f46b824ef436482cdb4a88a35b50",
+     "upstream": "https://raw.githubusercontent.com/mstan/gbarecomp/92b26b28bcae84ad55a6bee8abd3ad3750a8906f/LICENSE"
+    }
+   ]
+  },
+  "recomp-persistence-core-6d5d4a1": {
+   "families": [
+    "recomp-persistence-core"
+   ],
+   "version": "6d5d4a17284a1871087d6c06575c505b8de29ba2",
+   "license": "MIT (with retained Retro-Runtime MIT notice)",
+   "url": "https://github.com/mstan/recomp-persistence-core/tree/6d5d4a17284a1871087d6c06575c505b8de29ba2",
+   "source": [
+    {
+     "path": "external/shared-cores/recomp-persistence-core/LICENSE",
+     "sha256_lf": "676252c9efb0849cc08cdba279318b4d62ae144c19a52a0aa7ab5ca845ae5ddc"
+    }
+   ],
+   "notices": [
+    {
+     "staged": "licenses/recomp-persistence-core-LICENSE",
+     "sha256_lf": "676252c9efb0849cc08cdba279318b4d62ae144c19a52a0aa7ab5ca845ae5ddc",
+     "upstream": "https://raw.githubusercontent.com/mstan/recomp-persistence-core/6d5d4a17284a1871087d6c06575c505b8de29ba2/LICENSE"
+    },
+    {
+     "staged": "licenses/recomp-persistence-core-LICENSES-RETRO-RUNTIME-MIT.txt",
+     "sha256_lf": "3dc9ce77b5ddabb3a30cbcb6d0f33dc1014412af1012713c0453deb72566f012",
+     "upstream": "https://raw.githubusercontent.com/mstan/recomp-persistence-core/6d5d4a17284a1871087d6c06575c505b8de29ba2/LICENSES/RETRO-RUNTIME-MIT.txt"
+    }
+   ]
+  },
+  "recomp-diagnostics-core-7ffe0fb": {
+   "families": [
+    "recomp-diagnostics-core"
+   ],
+   "version": "7ffe0fb430004d3e25e84440cc2198543b3842cf",
+   "license": "MIT (with retained vbrecomp MIT notice)",
+   "url": "https://github.com/mstan/recomp-diagnostics-core/tree/7ffe0fb430004d3e25e84440cc2198543b3842cf",
+   "source": [
+    {
+     "path": "external/shared-cores/recomp-diagnostics-core/LICENSE",
+     "sha256_lf": "676252c9efb0849cc08cdba279318b4d62ae144c19a52a0aa7ab5ca845ae5ddc"
+    }
+   ],
+   "notices": [
+    {
+     "staged": "licenses/recomp-diagnostics-core-LICENSE",
+     "sha256_lf": "676252c9efb0849cc08cdba279318b4d62ae144c19a52a0aa7ab5ca845ae5ddc",
+     "upstream": "https://raw.githubusercontent.com/mstan/recomp-diagnostics-core/7ffe0fb430004d3e25e84440cc2198543b3842cf/LICENSE"
+    },
+    {
+     "staged": "licenses/recomp-diagnostics-core-LICENSES-vbrecomp.txt",
+     "sha256_lf": "e3508817febd45cc1a904c0ff7b63a4fba6d5d908b320e4b4c5116f0f91776ff",
+     "upstream": "https://raw.githubusercontent.com/mstan/recomp-diagnostics-core/7ffe0fb430004d3e25e84440cc2198543b3842cf/LICENSES/vbrecomp.txt"
+    }
+   ]
+  },
+  "recomp-mod-core-7bf874d": {
+   "families": [
+    "recomp-mod-core"
+   ],
+   "version": "7bf874d692243bba04edba9c277bb6b28153a5d8",
+   "license": "MIT (with retained vbrecomp MIT CRC notice; public-domain SHA-256)",
+   "url": "https://github.com/mstan/recomp-mod-core/tree/7bf874d692243bba04edba9c277bb6b28153a5d8",
+   "source": [
+    {
+     "path": "external/shared-cores/recomp-mod-core/LICENSE",
+     "sha256_lf": "676252c9efb0849cc08cdba279318b4d62ae144c19a52a0aa7ab5ca845ae5ddc"
+    }
+   ],
+   "notices": [
+    {
+     "staged": "licenses/recomp-mod-core-LICENSE",
+     "sha256_lf": "676252c9efb0849cc08cdba279318b4d62ae144c19a52a0aa7ab5ca845ae5ddc",
+     "upstream": "https://raw.githubusercontent.com/mstan/recomp-mod-core/7bf874d692243bba04edba9c277bb6b28153a5d8/LICENSE"
+    },
+    {
+     "staged": "licenses/recomp-mod-core-LICENSES-vbrecomp-MIT.txt",
+     "sha256_lf": "3ae9fd13f4e6541c3b6d6eaed9fbaa2be72f95c4e9349ee59c9054005e233e7f",
+     "upstream": "https://raw.githubusercontent.com/mstan/recomp-mod-core/7bf874d692243bba04edba9c277bb6b28153a5d8/LICENSES/vbrecomp-MIT.txt"
+    }
+   ]
+  }
+ },
+ "release_programs": {
+  "gbcllr-run.exe": [
+   "sameboy-eb4c47eb",
+   "imgui-1.91.9b",
+   "imgui-stb-1.91.9b",
+   "tinyfiledialogs-3.21.3",
+   "recomp-ui-4ef33ae",
+   "rbengine-2a03e73",
+   "recomp-net-b37480c",
+   "libjuice-1.7.2",
+   "boost-context-1.90.0",
+   "gbarecomp-renderer-92b26b2",
+   "recomp-persistence-core-6d5d4a1",
+   "recomp-diagnostics-core-7ffe0fb",
+   "recomp-mod-core-7bf874d"
+  ]
+ }
+}

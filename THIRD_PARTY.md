@@ -48,3 +48,29 @@ The missing root license in the local gb-recompiled fork must be resolved before
 copying its implementation files into a redistributable build.
 
 No Nintendo ROMs, boot ROMs, native saves or generated title code are included.
+
+## Windows package notices
+
+`tools/package_game.py` refuses a Windows package whose notices are incomplete
+(`tools/windows_notices.py`, `tools/static_notices.py`):
+
+- Every engine licence text it copies must exist.
+- Bundled DLLs and Python extensions are attributed through the toolchain's
+  MSYS2 package database or a pinned redistribution identity
+  (`tools/windows-redistributions.json`), including `python.exe`,
+  `pythonw.exe` and native members of `python312.zip`.
+- Third-party code statically inside `gbcllr-run.exe` is found from the
+  program's bytes and COFF symbols against `tools/notices/static/SOURCES.json`
+  (SameBoy, Dear ImGui and its stb copies, stb, tinyfiledialogs, recomp-ui,
+  rbengine, recomp-net, libjuice (MPL-2.0, source at its listed URL),
+  Boost.Context, the adapted gbarecomp renderer strategies and the shared
+  cores). libgcc/libgcc_eh, the MinGW-w64 CRT and toolchain libraries with
+  evidence are attributed to their MSYS2 packages. An unknown library, an
+  unreadable program, a changed source pin or text, or a missing expected
+  component refuses the package.
+- Fonts and images need an entry in `tools/notices/assets.json`, a match with
+  pinned recomp-ui artwork, or must be title cover art.
+
+The package lists everything in `licenses/windows/packages.tsv` and
+`licenses/windows/static-code.json`. Linux, macOS and Android packages have no
+equivalent gate yet.
