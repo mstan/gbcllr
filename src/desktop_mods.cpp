@@ -268,16 +268,16 @@ int option_set(void* p,const char* package,const char* f,const char* option,cons
  c.view_width=width;c.mod_width_saved=true;return 1;
 }
 int commit(void* p,const char* image) {
- auto& c=config(p);try {
+ auto& c=config(p);const bool session_mods=c.session_mods;try {
   desktop_stage_cartridge(c,image?image:"");
-  c.session_mods=true;desktop_require_native_data(c);
+  c.session_mods=true;desktop_require_native_data(c); // The check reads the offline selection.
   if(extended(c)&&c.extended_content&&!gbcllr::native_data_source_requirements(c.package_identity).empty()) {
    const auto* title=gbcllr::title_variant(c.package_identity);
    if(title&&gbcllr::native_data_identity(title->native_data).empty())
     throw std::runtime_error("Open Mods > Gen 2 Pokemon and click Browse to select your original Crystal cartridge, then choose Play.");
   }
   c.persist();c.mod_error.clear();return 1;
- }catch(const std::exception& e){c.mod_error=e.what();return 0;}
+ }catch(const std::exception& e){c.session_mods=session_mods;c.mod_error=e.what();return 0;}
 }
 int commit_netplay(void* p,const char* image) {auto& c=config(p);try {desktop_stage_cartridge(c,image?image:"");}catch(const std::exception& e){c.mod_error=e.what();return 0;}if(c.sgb_requested){c.mod_error="SGB compatibility sessions are available in offline play only. Disable SGB for the next start before linked play.";return 0;}if(extended(c)&&c.extended_content){c.mod_error="Extended content is not yet available for linked play.";return 0;}if(c.gift_enabled){c.mod_error="Native gifts are available in offline play only. Unqueue the gift before linked play.";return 0;}c.session_mods=xtreme2(c)&&c.coop_enabled;return 1;}
 int install(void* p,const char* path) {

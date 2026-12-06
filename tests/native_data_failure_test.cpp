@@ -52,8 +52,9 @@ int main(int argc,char** argv){try{
  c.package_identity=identity;c.adaptive=true;c.colorization=false;
  auto provider=desktop_mod_provider(c);
  check(provider.commit(provider.ctx,cartridge.string().c_str())==1,std::string("Play refused without a data-dependent mod: ")+provider.last_error(provider.ctx));
- c.colorization=true;
+ c.colorization=true;c.session_mods=false; // As left by a stock network session.
  check(provider.commit(provider.ctx,cartridge.string().c_str())==0,"DX Play accepted without its prepared data");
+ check(!c.session_mods,"refused Play changed the session's mod plan");
  const std::string refusal=provider.last_error(provider.ctx);
  check(refusal.find(failure)!=std::string::npos,"refusal does not carry the preparation failure: "+refusal);
  c.colorization=false;
