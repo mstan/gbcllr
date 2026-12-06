@@ -210,7 +210,7 @@ static int sml2_picture_fixture(int argc,char** argv){
  c.scale=2;c.audio=true;c.volume=0;c.presentation.enabled=false;c.rom=argv[2];c.boot=argv[3];
  SDL_setenv("LNG_TEST_HIDDEN","1",1);SDL_setenv("LNG_SCRIPT","[]",1);SDL_setenv("SDL_AUDIODRIVER","dummy",1);
  Options options;options.native=false;options.model=Model::dmg;options.boot_rom=read_file(argv[3]);auto rom=read_file(argv[2]);
- check(sha256(rom)=="42045a1642f77b568534ab85b9db93c8a33d2b95c38ae84c987f497e8d52f97f","picture fixture requires the qualified cartridge");
+ check(sha256(rom)=="5450dce1bd0c073964c374b5b5b5729dce8d00f2e807892c34af32b8bce1392e","picture fixture requires the qualified cartridge");
  if(argc==7){c.package_override=argv[6];c.package=read_mod_package(argv[6],sha256(rom));c.colorization=true;options.mods.push_back(c.package->feature);}
  Machine game(rom,options);std::string error;auto restored=game.restore(read_file(argv[4]),error);check(restored,error.c_str());
  struct Picture {

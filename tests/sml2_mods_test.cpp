@@ -11,7 +11,7 @@ static void check(bool v,const char* m){if(!v)throw std::runtime_error(m);}
 template<class F>static void rejects(F f,const char* m){bool caught=false;try{f();}catch(const std::exception&){caught=true;}check(caught,m);}
 int main(int argc,char**argv){try{
  using namespace gbcllr;check(argc==2||(argc==3&&std::string(argv[2])=="--no-assets"),"SML2 package fixture required");bool assets=argc==2;
- const std::string sha="42045a1642f77b568534ab85b9db93c8a33d2b95c38ae84c987f497e8d52f97f";
+ const std::string sha="5450dce1bd0c073964c374b5b5b5729dce8d00f2e807892c34af32b8bce1392e"; // Original English V1.0.
  check(detail::sml2_window_address(0x1c00,-1,-1)==0x1fff&&detail::sml2_window_address(0x1800,256,256)==0x1800&&detail::sml2_window_address(0x1c00,4096,399)==0x1e20,"SML2 window did not wrap both32-tile coordinates");
  auto package=read_mod_package(argv[1],sha);check(package.default_enabled&&package.feature.view_width==-1&&package.feature.colorization,"SML2 fresh Fit/default contract");
  std::array feature{package.feature};feature[0].colorization=false;
