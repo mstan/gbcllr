@@ -1,5 +1,6 @@
 #pragma once
 #include <gbcllr/machine.hpp>
+#include <gbcllr/title.hpp>
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -42,10 +43,12 @@ void prepare_native_data(const std::filesystem::path& original,const std::filesy
 // never needs the data; only a mod that does is refused with this text.
 std::string native_data_failure(std::string_view cartridge);
 // Original donor cartridges supplied through the shared noninteractive interface.
-struct NativeDataSourceRequirement {std::string_view id,name,sha256;};
+using NativeDataSourceRequirement=TitleContentSource;
 std::span<const NativeDataSourceRequirement> native_data_source_requirements(std::string_view cartridge);
 std::string add_native_data_source(const std::filesystem::path& original,std::string_view expected_id={});
 void remove_native_data_source(std::string_view id);
 std::vector<uint8_t> prepare_legacy_battery(std::string_view cartridge,std::span<const uint8_t> bytes,std::span<const uint8_t> original);
 std::string_view native_data_identity(std::string_view kind);
+// All entry points enforce the same selected-mod failure contract.
+void require_native_data(std::string_view cartridge,std::span<const NativeFeature> features);
 }

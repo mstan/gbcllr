@@ -442,7 +442,7 @@ bool dx_save_selected(const DesktopConfig& c,bool supported) {
     return std::any_of(features.begin(),features.end(),[](const auto& feature){return feature.colorization;});
 }
 }
-void desktop_stage_cartridge(DesktopConfig& c,const std::filesystem::path& path) {
+void desktop_stage_cartridge(DesktopConfig& c,const std::filesystem::path& path,bool prepare_data) {
     if(path.empty())throw std::runtime_error("Choose the cartridge before starting.");
     const auto image=gbcllr::read_file(path);
     const auto identity=gbcllr::sha256(image);
@@ -459,15 +459,12 @@ void desktop_stage_cartridge(DesktopConfig& c,const std::filesystem::path& path)
         c.package_profile=std::move(selected.package_profile);
     }
     c.sgb_supported=image.size()>0x146&&image[0x146]==3;
-    try {gbcllr::prepare_native_data(path,c.package_profile);}
+    if(prepare_data)try {gbcllr::prepare_native_data(path,c.package_profile);}
     catch(const std::exception&){} // Recorded; Play checks desktop_require_native_data.
-    c.rom=std::filesystem::absolute(path).string();
+    c.rom=desktop_path_utf8(std::filesystem::absolute(path));
 }
 void desktop_require_native_data(const DesktopConfig& c) {
-    const auto failure=gbcllr::native_data_failure(c.package_identity);
-    const bool extended=c.package&&c.package->feature.plugin=="gbcllr.gen1.extended";
-    if(!failure.empty()&&(dx_save_selected(c,true)||extended_save_selected(c,extended)))
-        throw std::runtime_error(failure+". Turn the mod off to play.");
+    gbcllr::require_native_data(c.package_identity,selected_features(c));
 }
 gbcllr::Model desktop_boot_model(const DesktopBootContext& context,std::string_view identity,
     uint8_t color_flag,std::string_view boot_sha) {
@@ -507,19 +504,19 @@ gbcllr::Model desktop_boot_model(const DesktopBootContext& context,std::string_v
 #ifdef RECOMP_LAUNCHER
 namespace {
 int persist_setup(void* ctx,const char* rom,const char* boot) {
-    try {auto& c=*static_cast<DesktopConfig*>(ctx);desktop_stage_cartridge(c,rom?rom:"");if(c.sgb_requested)c.sgb_boot=boot?boot:"";else c.boot=boot?boot:"";c.persist();return 0;}
+    try {auto& c=*static_cast<DesktopConfig*>(ctx);desktop_stage_cartridge(c,std::filesystem::u8path(rom?rom:""),false);if(c.sgb_requested)c.sgb_boot=boot?boot:"";else c.boot=boot?boot:"";c.persist();return 0;}
     catch(...){return 1;}
 }
 const char* native_save_path(void* ctx,const char* rom) {
     auto& c=*static_cast<DesktopConfig*>(ctx);
     try {
         if(!rom||!*rom)return nullptr;
-        const auto image=std::filesystem::absolute(rom);
+        const auto image=std::filesystem::absolute(std::filesystem::u8path(rom));
         const auto size=std::filesystem::file_size(image);
         const auto modified=std::filesystem::last_write_time(image);
         if(!c.native_save_lookup||c.native_save_lookup->image!=image||
            c.native_save_lookup->size!=size||c.native_save_lookup->modified!=modified) {
-            auto selected=c;desktop_stage_cartridge(selected,image);
+            auto selected=c;desktop_stage_cartridge(selected,image,false);
             c.native_save_lookup=DesktopSaveLookup{image,selected.package_profile,size,modified,
                 selected.package_identity,selected.package&&selected.package->feature.plugin=="gbcllr.gen1.extended",
                 gbcllr::title_variant(selected.package_identity)&&!gbcllr::title_variant(selected.package_identity)->legacy_dx_save.empty()};
@@ -531,8 +528,8 @@ const char* native_save_path(void* ctx,const char* rom) {
         if(c.save_override&&!c.save_override->empty())target=std::filesystem::absolute(*c.save_override);
         else if(extended_save_selected(c,extended))target=lookup.profile/"extended-native.sav";
         else if(dx_save_selected(c,lookup.dx))target=lookup.profile/"dx-native.sav";
-        if(c.native_save_cache!=target.string()) {
-            c.native_save_cache=target.string();
+        if(c.native_save_cache!=desktop_path_utf8(target)) {
+            c.native_save_cache=desktop_path_utf8(target);
         }
         return c.native_save_cache.c_str();
     }catch(...){c.native_save_lookup.reset();c.native_save_cache.clear();return nullptr;}
@@ -588,11 +585,11 @@ bool desktop_prepare(DesktopConfig& c,std::filesystem::path& rom,std::filesystem
     }
     c.profile=profile_path(profile,identity);
     std::filesystem::create_directories(c.profile);c.load();
-    if(rom.empty()&&!c.rom.empty()&&std::filesystem::is_regular_file(c.rom)) {
-        const auto cached=gbcllr::sha256(gbcllr::read_file(c.rom));
+    if(rom.empty()&&!c.rom.empty()&&std::filesystem::is_regular_file(std::filesystem::u8path(c.rom))) {
+        const auto cached=gbcllr::sha256(gbcllr::read_file(std::filesystem::u8path(c.rom)));
         bool compiled=false;
         for(unsigned i=0;i<GBCLLR_PROGRAM_COUNT;++i)compiled|=cached==gbcllr_program_sha256[i];
-        if(cached!=identity&&compiled)return select_other_rom(c.rom,show);
+        if(cached!=identity&&compiled)return select_other_rom(std::filesystem::u8path(c.rom),show);
         if(cached!=identity&&!compiled)c.rom.clear(); // Let setup repair an unsupported cached input.
     }
     if(!c.sgb_cli_consumed){
@@ -601,25 +598,25 @@ bool desktop_prepare(DesktopConfig& c,std::filesystem::path& rom,std::filesystem
         c.sgb_cli_consumed=true;
     }
     std::vector<uint8_t> profile_image;
-    try {if(!rom.empty())profile_image=gbcllr::read_file(rom);else if(std::filesystem::is_regular_file(c.rom))profile_image=gbcllr::read_file(c.rom);}
+    try {if(!rom.empty())profile_image=gbcllr::read_file(rom);else if(std::filesystem::is_regular_file(std::filesystem::u8path(c.rom)))profile_image=gbcllr::read_file(std::filesystem::u8path(c.rom));}
     catch(const std::exception&) {if(!repair_in_launcher)throw;}
     c.sgb_supported=profile_image.size()>0x146&&profile_image[0x146]==3;
     c.net_start.reset();c.link_retry=false;
     bind_package(c,identity);
     const auto* declared_title=gbcllr::title_variant(identity);
-    if(!rom.empty())c.rom=std::filesystem::absolute(rom).string();
-    if(!c.rom.empty()&&std::filesystem::is_regular_file(c.rom)) {
+    if(!rom.empty())c.rom=desktop_path_utf8(std::filesystem::absolute(rom));
+    if(!(show&&(force||!c.skip_launcher))&&!c.rom.empty()&&std::filesystem::is_regular_file(std::filesystem::u8path(c.rom))) {
         // A failure never keeps the launcher closed: open it so the player can
         // turn off a selected mod that needs the data, or play without it.
-        try {gbcllr::prepare_native_data(c.rom,c.package_profile);}catch(const std::exception&){}
+        try {gbcllr::prepare_native_data(std::filesystem::u8path(c.rom),c.package_profile);}catch(const std::exception&){}
         try {desktop_require_native_data(c);}catch(const std::exception&){if(repair_in_launcher)show=force=true;}
     }
-    if(!boot.empty()){if(options.sgb_service)c.sgb_boot=std::filesystem::absolute(boot).string();else c.boot=std::filesystem::absolute(boot).string();}
+    if(!boot.empty()){if(options.sgb_service)c.sgb_boot=desktop_path_utf8(std::filesystem::absolute(boot));else c.boot=desktop_path_utf8(std::filesystem::absolute(boot));}
     DesktopBootContext boot_context{c,c.original_explicit_model};
     {
         try {
             if(!c.rom.empty()) {
-                auto image=gbcllr::read_file(c.rom);
+                auto image=gbcllr::read_file(std::filesystem::u8path(c.rom));
                 options.model=desktop_boot_model(boot_context,identity,image.size()>0x143?image[0x143]:0,
                     (c.sgb_requested?c.sgb_boot:c.boot).empty()?std::string{}:gbcllr::sha256(gbcllr::read_file(c.sgb_requested?c.sgb_boot:c.boot)));
             }
@@ -664,7 +661,7 @@ bool desktop_prepare(DesktopConfig& c,std::filesystem::path& rom,std::filesystem
         defaults.assist_key_bind[turbo_binding]=fresh.turbo_key;defaults.assist_pad_bind[turbo_binding]=fresh.turbo_pad;
         if(c.legacy_preferences){defaults.assist_key_bind[8]=fresh.turbo_alternate_key;defaults.assist_pad_bind[8]=fresh.turbo_alternate_pad;}
         defaults.assist_fast_forward_multiplier=DesktopConfig::turbo_multiplier;
-        auto title=desktop_title(identity),config=(c.profile/"desktop.cfg").string(),cache=(c.profile/"rom.cfg").string();
+        auto title=desktop_title(identity),config=desktop_path_utf8(c.profile/"desktop.cfg"),cache=desktop_path_utf8(c.profile/"rom.cfg");
         RecompLauncherCGameInfo gi{};launcher_profile_apply(options.model==gbcllr::Model::cgb?"gbc":"gb",&gi);
         c.presentation_filter_selected=false;
         auto mod_provider=desktop_mod_provider(c);gi.mods=&mod_provider;
@@ -723,15 +720,15 @@ bool desktop_prepare(DesktopConfig& c,std::filesystem::path& rom,std::filesystem
         if(result!=0){c.persist();return false;}
         c.rom=selected;
         std::string selected_identity;
-        try {selected_identity=gbcllr::sha256(gbcllr::read_file(c.rom));}
-        catch(const std::exception&) {return select_other_rom(c.rom,true);}
+        try {selected_identity=gbcllr::sha256(gbcllr::read_file(std::filesystem::u8path(c.rom)));}
+        catch(const std::exception&) {return select_other_rom(std::filesystem::u8path(c.rom),true);}
         const bool changed_variant=selected_identity!=identity;
         if(changed_variant) {
             // Carry this launcher's choices to the selected cartridge. Native
             // progress is a different file and is never copied or overwritten.
             c.profile=profile_path(profile,selected_identity);
             std::filesystem::create_directories(c.profile);c.persist();
-            if(!select_other_rom(c.rom,false))return false;
+            if(!select_other_rom(std::filesystem::u8path(c.rom),false))return false;
         } else c.persist();
 #ifdef GBCLLR_NETPLAY
         if(s.netplay_launch.enabled) {
@@ -745,7 +742,7 @@ bool desktop_prepare(DesktopConfig& c,std::filesystem::path& rom,std::filesystem
 #else
     (void)show;(void)force;
 #endif
-    rom=c.rom;boot=c.sgb_requested?c.sgb_boot:c.boot;
+    rom=std::filesystem::u8path(c.rom);boot=std::filesystem::u8path(c.sgb_requested?c.sgb_boot:c.boot);
     if(rom.empty())throw std::runtime_error("choose the cartridge before starting");
     std::vector<uint8_t> image;
     try {image=gbcllr::read_file(rom);}

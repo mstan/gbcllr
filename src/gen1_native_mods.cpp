@@ -2,6 +2,7 @@
 #include "native_mods.hpp"
 #include "native_data.hpp"
 #include "yellow_species_tables.hpp"
+#include <gbcllr/title.hpp>
 #include <algorithm>
 #include <array>
 #include <cstring>
@@ -14,9 +15,10 @@
 namespace gbcllr {
 namespace {
 namespace yy=yellow_species_tables;
-struct SpeciesCall {uint16_t bank,pc;};
-constexpr SpeciesCall yellow_calls[]={{0,0x132f},{0,0x2e93},{0,0x1407},{0x10,0x5086},{0x10,0x509d},{0x1c,0x6093},{0x1c,0x6094},{0xb,0x7d84}};
-constexpr uint16_t yellow_sites[]={0x132f,0x2e93,0x1407,0x240f,0x2a81,0x5086,0x509d,0x6093,0x6094,0x7d84};
+std::span<const TitleHookSite> hook_group(const TitleVariant& title,std::string_view id){
+ for(const auto& group:title.native_hooks)if(group.id==id)return group.sites;
+ return {};
+}
 constexpr std::string_view identities[]={"5ca7ba01642a3b27b0cc0b5349b52792795b62d3ed977e98a09390659af96b7b","2a951313c2640e8c2cb21f25d1db019ae6245d9c7121f754fa61afd7bee6452d","8cbaa499397e4f1a679c992ea9382a2dd7942ab398b48c19829c2d9529de47bf"};
 // Red/Blue ownbd77 symbols agree. Yellow own2dcc bindings/table format differ.
 // Source contracts: pret/pokeredfbcf7d0e and pret/pokeyellowb452f2ab,
@@ -24,11 +26,6 @@ constexpr std::string_view identities[]={"5ca7ba01642a3b27b0cc0b5349b52792795b62
 struct Bindings {uint16_t map,anchor,meta_y,meta_x,tileset,height,width,battle,bg_anchor,bank,blocks,border,caller,flags;};
 constexpr Bindings rb{0xd35e,0xd35f,0xd363,0xd364,0xd367,0xd368,0xd369,0xd057,0xd526,0xd52b,0xd52c,0xd3ad,0x4b0f,0xcfcb};
 constexpr Bindings yellow{0xd35d,0xd35e,0xd362,0xd363,0xd366,0xd367,0xd368,0xd056,0xd525,0xd52a,0xd52b,0xd3ac,0x499b,0xcfca};
-struct DexCount {unsigned bank;uint16_t site,base;};
-// Original main/save menu,Oak/poster/aide/rating/designer and Dex count callers.
-constexpr DexCount dex_counts[]={{1,0x5e43,0xd2f7},{7,0x5250,0xd2f7},{7,0x6968,0xd2f7},
- {16,0x4143,0xd2f7},{17,0x4176,0xd2f7},{18,0x47b3,0xd2f7},{22,0x5044,0xd2f7},
- {16,0x412f,0xd30a},{17,0x4169,0xd30a}};
 uint8_t ram(const ModContext& c,unsigned a){return c.wram[a-0xc000];}
 unsigned word(const ModContext& c,unsigned a){return ram(c,a)|(unsigned(ram(c,a+1))<<8);}
 uint8_t rom(const ModContext& c,unsigned bank,unsigned a){return a>=0x4000&&a<0x8000&&bank<c.rom_size/0x4000?c.rom[bank*0x4000+a-0x4000]:0;}
@@ -42,6 +39,9 @@ struct Gen1NativeMods::Impl {
  uint32_t decoder_species=0,decoder_base=0;
  std::array<uint8_t,64> dex_flags{}; // Two National Dex bitfields; lower151 stay in original WRAM.
  std::vector<uint32_t> pixels;std::vector<uint8_t> opaque;
+ std::span<const TitleHookSite> yellow_calls,dex_counts;
+ std::vector<uint16_t> yellow_sites;
+ uint16_t count_site=0,picture_return_site=0;
  Impl(std::string_view identity,const NativeFeature& f,bool cgb):b(identity==identities[2]?yellow:rb){
   auto it=std::find(std::begin(identities),std::end(identities),identity);
   extended=f.plugin=="gbcllr.gen1.extended";
@@ -51,8 +51,17 @@ struct Gen1NativeMods::Impl {
   if(extended)profile=it!=std::end(identities)&&it!=std::begin(identities)+2&&f.asset_input==gen1_extended_data::asset_identity;
 #endif
   if(extended&&it==std::begin(identities)+2){
-   if(native_data_identity("yellow-gen2").empty())throw std::runtime_error("Open Mods > Gen 2 Pokemon and click Browse to select your original Crystal cartridge, then choose Play.");
-   profile=f.asset_input=="fdcc3c8c43813cf8731fc037d2a6d191bac75439c34b24ba1c27526e6acdc8a2"&&native_data_identity("yellow-gen2")==f.asset_input;
+   const auto* title=title_variant(identity);
+   if(!title||title->content_sources.size()!=1)throw std::runtime_error("This application is missing its source-cartridge information.");
+   if(native_data_identity(title->native_data).empty())throw std::runtime_error("Open Mods > Gen 2 Pokemon and click Browse to select your original Crystal cartridge, then choose Play.");
+   profile=f.asset_input==title->content_sources.front().sha256&&native_data_identity(title->native_data)==f.asset_input;
+   yellow_calls=hook_group(*title,"gen1-species");dex_counts=hook_group(*title,"gen1-dex-counts");
+   const auto count=hook_group(*title,"gen1-count"),picture=hook_group(*title,"gen1-picture-return");
+   if(yellow_calls.size()*16+16!=yy::hook_guards.size()||dex_counts.empty()||count.size()!=1||picture.size()!=1)
+    throw std::runtime_error("This application has incomplete added-Pokemon hook data.");
+   count_site=count.front().pc;picture_return_site=picture.front().pc;
+   for(const auto& site:hook_group(*title,"gen1-instructions"))yellow_sites.push_back(site.pc);
+   if(yellow_sites.empty())throw std::runtime_error("This application is missing its added-Pokemon instruction sites.");
   }
   if(it==std::end(identities)||(cgb&&it!=std::begin(identities)+2)||!profile||f.abi!=1||f.colorization||(encounters&&!extended)||(f.view_width!=-1&&(f.view_width<160||f.view_width>4096)))throw std::runtime_error("Unqualified Gen1 ROM/model/native profile");
   color=cgb;
@@ -81,19 +90,19 @@ struct Gen1NativeMods::Impl {
  }
  void yellow_instruction(ModContext& c,std::span<uint16_t,6> cpu,std::span<uint8_t> memory){
   if(!extended||variant!=2||!c.wram||memory.size()<0x2000)return;
-  if(cpu[5]==0x2a81){
+  if(cpu[5]==count_site){
    // Keep CountSetBits itself unchanged and let all its Dex callers count the
    // full virtual field. Other bitfields retain their original input length.
    if((cpu[1]>>8)==19&&(cpu[3]==dex_owned()||cpu[3]==dex_seen())){
-    if(!std::equal(yy::hook_guards.begin()+128,yy::hook_guards.begin()+144,c.rom+0x2a81))throw std::runtime_error("Yellow Pokedex count hook conflicts with modified game code");
+    if(!std::equal(yy::hook_guards.begin()+yellow_calls.size()*16,yy::hook_guards.end(),c.rom+count_site))throw std::runtime_error("Yellow Pokedex count hook conflicts with modified game code");
     cpu[1]=uint16_t((32u<<8)|(cpu[1]&255));
    }
    return;
   }
   // UncompressSpriteData has restored the original bank and SRAM mode.
   // Later trainer/text pictures use the same decoder with their own sources.
-  if(cpu[5]==0x240f){
-   if(c.rom[0x240f]!=0xc9)throw std::runtime_error("Yellow picture return hook conflicts with modified code");
+  if(cpu[5]==picture_return_site){
+   if(c.rom[picture_return_site]!=0xc9)throw std::runtime_error("Yellow picture return hook conflicts with modified code");
    decoder_species=decoder_base=0;return;
   }
   for(unsigned call=0;call<std::size(yellow_calls);++call){
@@ -412,9 +421,9 @@ struct Gen1NativeMods::Impl {
    for(const auto& count:dex_counts)if(c.rom_bank==count.bank){
     // Run the unchanged original CountSetBits over the full virtual32-byte
     // field. Original WRAM and adjacent arrays remain physically unchanged.
-    if(c.instruction_pc==count.site+3&&c.pc==count.site+5&&address==count.site+4&&c.hl==count.base&&value==19)return 32;
+    if(c.instruction_pc==count.pc+3&&c.pc==count.pc+5&&address==count.pc+4&&c.hl==count.argument&&value==19)return 32;
     if(c.instruction_pc==0x2b81&&c.pc==0x2b82&&c.sp>=0xc000&&c.sp<=0xdffe&&
-       word(c,c.sp)==count.site+8&&address>=count.base&&address-count.base<32&&c.hl==address+1)return dex_value(count.base,address,value);
+       word(c,c.sp)==count.pc+8&&address>=count.argument&&address-count.argument<32&&c.hl==address+1)return dex_value(count.argument,address,value);
    }
    // Preserve the donor's NUM_POKEMON formulas at original consumers:
    // final rating covers0..251; the diploma still discounts one rare mon.
@@ -749,7 +758,7 @@ std::vector<uint8_t> Gen1NativeMods::import_legacy_battery(std::string_view iden
 }
 uint8_t Gen1NativeMods::read(ModContext& c,uint16_t address,uint8_t value){if(impl_->extended&&c.sp==UINT16_MAX)return value;if(c.rom_bank==1&&c.instruction_pc==impl_->b.caller&&address==impl_->b.flags)++impl_->s.callers;if(impl_->variant==2&&impl_->extended)return impl_->yellow_read(c,address,value);impl_->extended_return(c,address);return impl_->extended_data(c,address,value);}
 bool Gen1NativeMods::uses_instruction_service()const{return impl_->extended&&impl_->variant==2;}
-std::span<const uint16_t> Gen1NativeMods::instruction_sites()const{return uses_instruction_service()?std::span(yellow_sites):std::span<const uint16_t>{};}
+std::span<const uint16_t> Gen1NativeMods::instruction_sites()const{return uses_instruction_service()?std::span<const uint16_t>(impl_->yellow_sites):std::span<const uint16_t>{};}
 void Gen1NativeMods::instruction(ModContext& c,std::span<uint16_t,6> cpu,std::span<uint8_t> memory){impl_->yellow_instruction(c,cpu,memory);}
 bool Gen1NativeMods::observes_writes()const{return impl_->extended;}
 bool Gen1NativeMods::write(ModContext& c,uint16_t address,uint8_t value){

@@ -100,6 +100,10 @@ endif()
 message(STATUS "Portable display service: ${gbcllr_display_service}")
 include(CTest)
 find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
+if(BUILD_TESTING)
+  add_test(NAME windows-runtime-notices-contract
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/windows_notices_test.py")
+endif()
 set(SAMEBOY ${CMAKE_CURRENT_SOURCE_DIR}/third_party/sameboy/Core)
 set_property(SOURCE src/machine.cpp ${SAMEBOY}/sm83_cpu.c ${SAMEBOY}/memory.c ${SAMEBOY}/mbc.c ${SAMEBOY}/timing.c ${SAMEBOY}/timing_elapsed.c APPEND PROPERTY COMPILE_DEFINITIONS GBCLLR_HEADROOM_COUNTERS=$<BOOL:${GBCLLR_HEADROOM_COUNTERS}>)
 set(RBE_BUILD_TESTS OFF CACHE BOOL "" FORCE)
@@ -414,7 +418,7 @@ if(GBCLLR_NETPLAY)
     src/native_data.cpp src/native_data.hpp src/mm1_runtime_data.hpp src/mm2_runtime_data.hpp
     src/mm3_runtime_data.hpp src/mm4_runtime_data.hpp src/mm5_runtime_data.hpp
     src/yellow_species_tables.hpp tools/crystal_species.py tools/species_graphics.py mods/data/gen1/yellow-species.json
-    tools/native_data.py tools/prepare_native_data.py tools/mm1_dx_data.py tools/mm3_dx_data.py tools/mm5_dx_data.py
+    tools/native_data.py tools/prepare_native_data.py tools/native_data_registry.py tools/mm1_dx_data.py tools/mm3_dx_data.py tools/mm5_dx_data.py
     tools/recompile.py tools/native_blocks.py
     include/gbcllr/machine.hpp include/gbcllr/cable.hpp include/gbcllr/netplay.hpp
     third_party/rbengine/src/snap/rbe_snap_ring.c
@@ -525,6 +529,9 @@ option(GBCLLR_DESKTOP_REVIEW "Enable the native desktop review controls" OFF)
 target_compile_definitions(gbcllr-run PRIVATE GBCLLR_DESKTOP_REVIEW=$<BOOL:${GBCLLR_DESKTOP_REVIEW}>)
 target_sources(gbcllr PRIVATE src/xtreme2_coop.cpp src/xtreme2_coop_menu.cpp src/xtreme2_coop_vehicles.cpp)
 target_link_libraries(gbcllr-run PRIVATE gbcllr)
+if(WIN32)
+  target_link_libraries(gbcllr-run PRIVATE shell32)
+endif()
 add_executable(gbcllr-cable src/cable_main.cpp src/commands.cpp)
 target_link_libraries(gbcllr-cable PRIVATE gbcllr)
 add_executable(gbcllr-qualify tools/qualify.cpp)
@@ -738,15 +745,7 @@ if(BUILD_TESTING)
   add_test(NAME qa-commands-contract COMMAND commands-test)
   add_executable(sml2-mods-test tests/sml2_mods_test.cpp)
   target_link_libraries(sml2-mods-test PRIVATE gbcllr)
-  if(GBCLLR_SML2_COLOR_DATA AND gbcllr_observed_display)
-    target_include_directories(sml2-mods-test PRIVATE "${GBCLLR_SML2_COLOR_DATA}")
-    target_compile_definitions(sml2-mods-test PRIVATE GBCLLR_SML2_TEST_ASSETS=1)
-  endif()
-  if(GBCLLR_SML2_COLOR_DATA AND gbcllr_observed_display)
-    add_test(NAME sml2-native-mods-contract COMMAND sml2-mods-test ${CMAKE_CURRENT_SOURCE_DIR}/mods/sml2-adaptive.gbmod)
-  else()
-    add_test(NAME sml2-native-mods-contract COMMAND sml2-mods-test ${CMAKE_CURRENT_SOURCE_DIR}/mods/sml2-adaptive.gbmod --no-assets)
-  endif()
+  add_test(NAME sml2-native-mods-contract COMMAND sml2-mods-test ${CMAKE_CURRENT_SOURCE_DIR}/mods/sml2-adaptive.gbmod)
   add_executable(mods-test tests/mods_test.cpp)
   target_link_libraries(mods-test PRIVATE gbcllr)
   add_test(NAME native-mods-contract COMMAND mods-test ${CMAKE_CURRENT_SOURCE_DIR}/mods/xtreme2-adaptive.gbmod)

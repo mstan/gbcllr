@@ -85,13 +85,14 @@ def copy_engine_licences(engine, licenses):
 def package(args):
     if args.execution != 'HLE':
         raise ValueError('Player packages use the HLE build selection')
-    if not args.review and args.quality != 'optimized':
-        raise ValueError('A release package requires the optimized build setting')
+    if args.quality != 'optimized':
+        raise ValueError('Player and review packages require the optimized build setting')
     build_dir, data, inputs, record = title.build(args)
     cache = dict(re.findall(r'^([^/#:\n]+):[^=\n]+=(.*)$', (build_dir / 'CMakeCache.txt').read_text(), re.MULTILINE))
-    if not args.review and (cache.get('CMAKE_BUILD_TYPE') != 'Release' or cache.get('GBCLLR_HEADROOM_COUNTERS') != 'OFF'
-                            or cache.get('GBCLLR_DESKTOP_REVIEW') != 'OFF'):
+    if cache.get('CMAKE_BUILD_TYPE') != 'Release' or cache.get('GBCLLR_HEADROOM_COUNTERS') != 'OFF':
         raise ValueError('Release packaging refuses a quick or instrumented build tree')
+    if not args.review and cache.get('GBCLLR_DESKTOP_REVIEW') != 'OFF':
+        raise ValueError('Release packaging refuses development review controls')
     if any(cache.get(key) for key in ('GBCLLR_SML2_COLOR_DATA', 'GBCLLR_MM12_DX_DATA',
                                     'GBCLLR_MM34_DX_DATA', 'GBCLLR_MM5_DX_DATA', 'GBCLLR_GEN1_EXTENDED_DATA')):
         raise ValueError('Frozen cartridge-derived asset headers cannot be shipped; use runtime extraction')
@@ -130,7 +131,13 @@ def package(args):
     if staged_licenses.exists():
         shutil.copytree(staged_licenses, licenses, dirs_exist_ok=True)
     if os.name == 'nt':
-        stage_notices(root, cache)
+        stage_notices(root, cache, programs=(exe.name,))
+    else:
+        from linux_notices import stage_notices as stage_linux_notices
+        provenance=build_dir/'native-data/origins.json'
+        origins=json.loads(provenance.read_text(encoding='utf-8')) if provenance.is_file() else {}
+        stage_linux_notices(root,cache,programs=(exe.name,),
+            origins={'native-data/'+name:path for name,path in origins.items()},engine=title.ENGINE)
     (root / 'README.txt').write_text(
         data.get('name', data['games'][data['default']]['title']) + '\n\n'
         + (f'Review build ({args.quality} quality).\n\n' if args.review else '')

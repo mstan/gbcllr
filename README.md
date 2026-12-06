@@ -19,7 +19,7 @@ title's `games.json` supplies its supported original cartridge identities and
 presentation data. `mod: builtin:name` selects an engine-owned mod plan; `mod_author` supplies its displayed attribution. Explicit `copied_code` ranges declare guarded routines copied into guest RAM. Optional `features` selects existing native services (`oracle-native-data` and `oracle-owner-cache`). No title-local launcher, build script or CMake file is needed:
 
 ```sh
-python gbcllr/tools/title.py --manifest games.json --rom red=/owned/red.gb --rom blue=/owned/blue.gb --build-dir build
+python gbcllr/tools/title.py --manifest games.json --rom red=/owned/red.gb --rom blue=/owned/blue.gb --build-dir build --quality optimized
 ```
 
 Supply each variant declared in the manifest. These paths are build inputs;
@@ -27,11 +27,12 @@ neither the original cartridge nor its path is included in the player package.
 The shared launcher's picker validates and remembers the player's cartridge.
 Normal offline startup uses the native post-boot provider and needs no boot ROM.
 
-`--quality quick` is the default for local work and owner review. Windows builds
+`--quality quick` is the default for agent-only local engineering. Windows builds
 use MinGW and Ninja. `--quality optimized` selects Release and supported link-time
 optimization. Both use the same installed compiler cache. Development counters,
-rings and the local review listener exist only in quick builds; enabling counters
-does not arm capture. The visible Diagnostics recording mod has its own saved
+rings exist only in quick builds; the local review listener is also available
+in optimized `--review` candidates. Enabling counters does not arm capture.
+The visible Diagnostics recording mod has its own saved
 choice and remains available in player builds.
 
 The default `--execution HLE` selects native host services and generated opcode
@@ -51,8 +52,9 @@ python gbcllr/tools/package_game.py --manifest games.json --rom red=/owned/red.g
 The packager builds optimized output itself and refuses quick or instrumented
 release trees. It includes the app, runtime dependencies, licensed presentation
 assets and mod plans, with no cartridge, firmware, saves or machine-local launch
-configuration. `--review` stages a quick candidate directory without creating a
-release ZIP. `--allow-different-engine` is limited to quick engine development.
+configuration. `--review` stages an optimized candidate directory without
+creating a release ZIP. `--allow-different-engine` permits a prepared engine
+development review; production packages still require the exact default-history pin.
 
 Existing consumers include:
 
@@ -119,6 +121,45 @@ Optional `copied_code` cartridge data names original ROM `source`/`end` offsets
 and a writable `destination`. The shared generator specializes those copied
 instruction entries with opcode guards and live operand/bus reads, just like
 the engine's existing copied-code coverage. No generated code is committed.
+
+## Cartridge data and optional content
+
+The player selects original cartridges in the normal launcher and Mods page.
+Game code is compiled in the application. Extra presentation data is prepared
+automatically from the selected original images, with progress shown during
+Play preparation. A mod whose required data is unavailable is refused with a
+clear error; turning the mod off permits stock play. The same rule applies to
+starts without the launcher.
+
+Title variants in `games.json` may declare these fields:
+
+| Field | Meaning |
+|---|---|
+| `native_data` | Presentation format from the shared `tools/native_data_registry.py` registry. Readers, resources, runtime binders and checksums are declared once there. |
+| `content_sources` | Optional source cartridges: a list containing `id`, friendly `name` and original-image `sha256`. Each current reader accepts one source. |
+| `native_hooks` | Named lists of `[bank, address]` or `[bank, address, argument]` values supplied to a native service. These are title data; the original image stays unchanged. |
+| `native_checkpoint` | Qualified checkpoint format: `frame-picture` or `tetris`; empty uses the ordinary checkpoint path. |
+| `dx_mod` | Optional independent native colour package, using the same path or `builtin:name` syntax as `mod`. |
+| `legacy_extended_save` | Old Extended-content battery-save ID, imported to separate `extended-native.sav` progress. |
+| `legacy_dx_save` | Old colour-content battery-save ID, imported to separate `dx-native.sav` progress. |
+
+For noninteractive engineering runs, `--content-rom PATH` supplies an original
+source cartridge declared by the title. Players use the file picker; they never
+select extracted files or run a conversion script. Source-image paths are UTF-8
+at launcher boundaries, and battery saves remain independent of derived caches.
+
+Player data helpers are staged for the build's actual operating system and
+architecture. Staging refuses a mismatched host interpreter. Linux packages
+include the installed packages' licence texts and static-component attribution
+under `licenses/linux`; SDK archives, compiler files and development Makefiles
+are excluded from the converter runtime. Developer-only source-path provenance
+stays in the build tree and is not included in the package.
+
+Human review, preview and release candidates use `--quality optimized`.
+`--quality quick` is available for agent-only engineering. Windows runtime
+notices are checked by the `windows-runtime-notices-contract` CTest entry;
+the notice tool also accepts `--program NAME` when an engine program has a
+different filename. Unknown native files still refuse packaging.
 
 ## License
 

@@ -5,6 +5,7 @@
 #include <optional>
 #include <memory>
 #include <map>
+inline std::string desktop_path_utf8(const std::filesystem::path& path){auto text=path.u8string();return {text.begin(),text.end()};}
 struct DesktopNetStart;
 struct DesktopNetLobby;
 struct DesktopSaveLookup {
@@ -97,7 +98,7 @@ bool desktop_prepare(DesktopConfig&,std::filesystem::path& rom,
 std::string desktop_title(const std::string& rom_sha);
 // Validate and stage the selected cartridge's own packages before Play. Errors
 // are returned through the launcher's Mods provider without closing its window.
-void desktop_stage_cartridge(DesktopConfig&,const std::filesystem::path&);
+void desktop_stage_cartridge(DesktopConfig&,const std::filesystem::path&,bool prepare_data=true);
 // Refuses the selected mods with the preparation failure when they need data
 // that could not be prepared; stock play and other mods are never refused.
 void desktop_require_native_data(const DesktopConfig&);

@@ -2,6 +2,11 @@
 set(GBCLLR_TITLE_MANIFEST "" CACHE FILEPATH "Title-owned games.json")
 set(gbcllr_title_output "${CMAKE_CURRENT_BINARY_DIR}/title")
 file(MAKE_DIRECTORY "${gbcllr_title_output}")
+find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
+execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/native_data_registry.py"
+  --cpp "${gbcllr_title_output}/native_data_registry.inc" COMMAND_ERROR_IS_FATAL ANY)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/tools/native_data_registry.py")
 if(GBCLLR_TITLE_MANIFEST)
   find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
   execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/title_manifest.py"
@@ -30,6 +35,7 @@ function(gbcllr_stage_title target)
     add_custom_command(TARGET ${target} POST_BUILD
       COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/stage_native_data.py"
         --output "$<TARGET_FILE_DIR:${target}>/native-data" ${native_data_args}
+        --target-system "${CMAKE_SYSTEM_NAME}" --target-arch "${CMAKE_SYSTEM_PROCESSOR}"
       VERBATIM)
   endif()
   list(LENGTH GBCLLR_TITLE_ASSET_SOURCES asset_count)
