@@ -36,7 +36,10 @@
       "libcrypto-3.dll": "05fe080eab7fc535c51e10c1bd76a2f3e6217f9c91a25034774588881c3f99de",
       "libffi-8.dll": "eff52743773eb550fcc6ce3efc37c85724502233b6b002a35496d828bd7b280a",
       "libssl-3.dll": "2e9fbcd8f7fdc13a5179533239811456554f2b3aa2fb10e1b17be0df81c79006",
-      "sqlite3.dll": "809c7b48b73c95b361d13c753e7a6e3c83124a27e18aac81df7c876f32e98e00"
+      "sqlite3.dll": "809c7b48b73c95b361d13c753e7a6e3c83124a27e18aac81df7c876f32e98e00",
+      "python.exe": "5aba6ec903f2e0e946459f98dc45c8129d3f22187f5adac00713d733191d3a3f",
+      "pythonw.exe": "698dbc573498cab7bd19c657777cbd984e760776edfe9336a61339b8a297277f",
+      "python312.zip": "8af478f7df249893e4e9b56b296aefa49ea7cfedb135d5a115523e1e56db3a16"
     },
     "notices": {
       "LICENSE.txt": "e502c6b880ff58d614901495a9009c136539cd0b1e2a2abb8fc00b934c203419"
@@ -48,6 +51,24 @@
         "sha256": "bad93f2d7f71f6729b12cf0080951ace371acaf5e3fd6835118d53cd4bfd9120",
         "url": "https://github.com/python/cpython/blob/v3.12.5/Doc/license.rst"
       }
-    ]
+    ],
+    "archives": {
+      "python312.zip": {
+        "native_members": {}
+      }
+    },
+    "other_files": {
+      "LICENSE.txt": "e502c6b880ff58d614901495a9009c136539cd0b1e2a2abb8fc00b934c203419",
+      "python.cat": "96e7604d879cafb5c52d1e051f172121f2ad9c873a212786e786af8e9158078a"
+    },
+    "generated_files": {
+      "python312._pth": {
+        "by": "tools/stage_native_data.py",
+        "sha256": [
+          "3d288d11100917b2c7b88777cded7932c13cf53f37c96407b964dc2d1d9f2c33",
+          "7c4b493b7f081e733aec9d1dad506512f7d0e1bafeb2a07bd0ab993a2d256866"
+        ]
+      }
+    }
   }
 ]

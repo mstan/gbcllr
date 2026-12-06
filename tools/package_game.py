@@ -41,6 +41,47 @@ def mingw_dependencies(executable, destination):
                 raise ValueError('Missing runtime dependency: ' + name)
 
 
+# The engine's own third-party licence texts. Every listed text must exist:
+# a missing one refuses the package instead of shipping without it.
+ENGINE_LICENCES = (('LICENSE', 'gbcllr.txt'), ('third_party/sameboy/LICENSE', 'SameBoy.txt'),
+                   ('third_party/recomp-ui/LICENSE', 'recomp-ui.txt'),
+                   ('third_party/rbengine/LICENSE', 'rbengine.txt'),
+                   ('third_party/gbarecomp-renderer/LICENSE', 'gbarecomp-renderer.txt'))
+ENGINE_LICENCE_FOLDERS = ('third_party/recomp-net', 'third_party/boost-context',
+                          'external/shared-cores/recomp-mod-core',
+                          'external/shared-cores/recomp-persistence-core',
+                          'external/shared-cores/recomp-diagnostics-core',
+                          'third_party/recomp-ui/assets/common/fonts',
+                          'third_party/recomp-ui/assets/common/img')
+# Donor notices retained by the shared cores: every file is a licence text.
+ENGINE_DONOR_NOTICES = ('external/shared-cores/recomp-mod-core/LICENSES',
+                        'external/shared-cores/recomp-persistence-core/LICENSES',
+                        'external/shared-cores/recomp-diagnostics-core/LICENSES')
+
+
+def copy_engine_licences(engine, licenses):
+    for relative, name in ENGINE_LICENCES:
+        source = Path(engine) / relative
+        if not source.is_file():
+            raise ValueError('Refusing packaging, missing licence text: ' + relative)
+        shutil.copyfile(source, licenses / name)
+    for relative in ENGINE_LICENCE_FOLDERS:
+        folder = Path(engine) / relative
+        texts = [source for source in sorted(folder.iterdir()) if source.is_file() and any(
+            word in source.name.upper() for word in ('LICENSE', 'COPYING', 'OFL', 'NOTICE'))] if folder.is_dir() else []
+        if not texts:
+            raise ValueError('Refusing packaging, missing licence text in ' + relative)
+        for source in texts:
+            shutil.copyfile(source, licenses / (folder.name + '-' + source.name))
+    for relative in ENGINE_DONOR_NOTICES:
+        folder = Path(engine) / relative
+        texts = [source for source in sorted(folder.iterdir()) if source.is_file()] if folder.is_dir() else []
+        if not texts:
+            raise ValueError('Refusing packaging, missing licence text in ' + relative)
+        for source in texts:
+            shutil.copyfile(source, licenses / (folder.parent.name + '-LICENSES-' + source.name))
+
+
 def package(args):
     if args.execution != 'HLE':
         raise ValueError('Player packages use the HLE build selection')
@@ -84,26 +125,10 @@ def package(args):
                 shutil.copy2(path, destination)
     licenses = root / 'licenses'
     licenses.mkdir()
-    for source, name in [(title.ENGINE / 'LICENSE', 'gbcllr.txt'),
-                         (title.ENGINE / 'third_party/sameboy/LICENSE', 'SameBoy.txt'),
-                         (title.ENGINE / 'third_party/recomp-ui/LICENSE', 'recomp-ui.txt'),
-                         (title.ENGINE / 'third_party/rbengine/LICENSE', 'rbengine.txt'),
-                         (title.ENGINE / 'third_party/gbarecomp-renderer/LICENSE', 'gbarecomp-renderer.txt')]:
-        if source.is_file():
-            shutil.copy2(source, licenses / name)
+    copy_engine_licences(title.ENGINE, licenses)
     staged_licenses = build_dir / 'licenses'
     if staged_licenses.exists():
         shutil.copytree(staged_licenses, licenses, dirs_exist_ok=True)
-    for source_root in [title.ENGINE / 'third_party/recomp-net',
-                        title.ENGINE / 'third_party/boost-context',
-                        title.ENGINE / 'external/shared-cores/recomp-mod-core',
-                        title.ENGINE / 'external/shared-cores/recomp-persistence-core',
-                        title.ENGINE / 'external/shared-cores/recomp-diagnostics-core',
-                        title.ENGINE / 'third_party/recomp-ui/assets/common/fonts']:
-        if source_root.is_dir():
-            for source in source_root.iterdir():
-                if source.is_file() and any(word in source.name.upper() for word in ('LICENSE', 'COPYING', 'OFL', 'NOTICE')):
-                    shutil.copy2(source, licenses / (source_root.name + '-' + source.name))
     if os.name == 'nt':
         stage_notices(root, cache)
     (root / 'README.txt').write_text(
