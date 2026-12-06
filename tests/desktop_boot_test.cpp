@@ -5,6 +5,7 @@
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
+#include <vector>
 
 using namespace gbcllr;
 static void check(bool v,const char* message){if(!v)throw std::runtime_error(message);}
@@ -83,7 +84,15 @@ int main(int argc,char** argv){try{
  check(xp.feature_get(xp.ctx,0,&aspect_feature)&&!std::strcmp(aspect_feature.id,"adaptive-view")&&!aspect_feature.enabled,"Co-op consumed the adaptive-view feature");
  check(xp.feature_set_option(xp.ctx,x.package->id.c_str(),"coop","shared-world","0")&&!x.coop_shared,"Independent camera policy rejected");
  check(xp.feature_set_option(xp.ctx,x.package->id.c_str(),"coop","coop-view","2")&&x.coop_view==2&&!x.coop_shared,"Local view changed the shared gameplay policy");
- check(xp.commit_netplay(xp.ctx,nullptr)&&x.session_mods,"Network commit discarded the co-op module");
+ // The lobby passes the cartridge it launches, and the commit stages it.
+ check(!xp.commit_netplay(xp.ctx,nullptr)&&std::strstr(xp.last_error(xp.ctx),"Choose the cartridge"),"Network commit started without a cartridge");
+ {
+  // Stand-in image the launcher already resolved to this package.
+  const auto image=std::filesystem::current_path()/"desktop-netplay-cartridge.gb";const std::vector<uint8_t> bytes(0x8000);
+  write_file_atomic(image,bytes);x.package_identity=sha256(bytes);x.require_compiled=false;x.session_mods=false;
+  const bool carried=xp.commit_netplay(xp.ctx,image.string().c_str())&&x.session_mods;std::filesystem::remove(image);
+  check(carried,"Network commit discarded the co-op module");
+ }
  check(!yp.feature_enable(yp.ctx,y.package->id.c_str(),"coop",1),"Unrelated title exposed Xtreme2 co-op");
  {
   // Old eight-entry profiles retain every user binding and seed only the
