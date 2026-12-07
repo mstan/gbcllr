@@ -121,7 +121,9 @@ int feature_get(void* p,int i,RecompLauncherCModFeature* out) {
   if(i==1)out->option_count=int(gbcllr::native_data_source_requirements(c.package_identity).size());
   out->enabled=c.extended_content&&(i==1||c.expanded_encounters);
   const auto* title=gbcllr::title_variant(c.package_identity);
-  const bool needs_source=imported_species&&title&&gbcllr::native_data_identity(title->native_data).empty();
+  // Prepared data, or a donor chosen here or found in the shared cartridge library, is enough.
+  const bool needs_source=imported_species&&title&&gbcllr::native_data_identity(title->native_data).empty()&&
+   gbcllr::native_data_source_path(gbcllr::native_data_source_requirements(c.package_identity).front().id).empty();
   copy(out->status,out->enabled?(needs_source?"Choose Crystal with Browse":"Enabled"):i==2&&!c.extended_content?"Requires Extended content":"Disabled");out->channel=RECOMP_MOD_CHANNEL_EXPERIMENTAL;return 1;
  }
  if(i==1&&(xtreme2(c)||megaman(c))){
