@@ -620,14 +620,19 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
         ImGui::Render();ImGui_ImplSDLRenderer2_RenderDrawData(ImGui::GetDrawData(),renderer.get());
 #endif
         review.renderer_name=renderer_info.name;review.lcd_gpu_draws=lcd.draws();review.lcd_upload_bytes=lcd.upload_bytes();
-        if(solo&&review.poll(*solo,tick,running,paused,[&](const std::filesystem::path& path){
+        auto capture_review=[&](const std::filesystem::path& path){
             int w=0,h=0;SDL_GetRendererOutputSize(renderer.get(),&w,&h);
             auto surface=std::unique_ptr<SDL_Surface,decltype(&SDL_FreeSurface)>(SDL_CreateRGBSurfaceWithFormat(0,w,h,32,SDL_PIXELFORMAT_ARGB8888),SDL_FreeSurface);
             if(!surface||SDL_RenderReadPixels(renderer.get(),nullptr,SDL_PIXELFORMAT_ARGB8888,surface->pixels,surface->pitch)||SDL_SaveBMP(surface.get(),path.string().c_str()))throw std::runtime_error(SDL_GetError());
-        },[&]{ring->clear();snapshot();},[&](unsigned w,unsigned h){SDL_SetWindowSize(window.get(),int(w),int(h));})) {
+        };
+        if(solo&&review.poll(*solo,tick,running,paused,capture_review,
+            [&]{ring->clear();snapshot();},[&](unsigned w,unsigned h){SDL_SetWindowSize(window.get(),int(w),int(h));})) {
             suppress_inputs=true;local_buttons=0;if(audio)SDL_ClearQueuedAudio(audio);
             if(review.wants_play&&paused)toggle_menu();
         }
+#ifdef GBCLLR_NETPLAY
+        if(net&&review.active())review.poll_connected(tick,running,capture_review,net->diagnostics());
+#endif
         SDL_RenderPresent(renderer.get());
         const gbcllr::Machine* observed=solo;
 #ifdef GBCLLR_NETPLAY
