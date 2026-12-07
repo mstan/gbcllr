@@ -486,7 +486,7 @@ gbcllr::Model desktop_boot_model(const DesktopBootContext& context,std::string_v
     };
     auto model=explicit_model.value_or(boot.value_or((color_flag&0x80)?Model::cgb:Model::dmg));
     if(color_flag==0xc0&&model==Model::dmg)
-        throw std::runtime_error("This cartridge requires the Game Boy Color boot ROM.");
+        throw std::runtime_error("This cartridge requires Game Boy Color hardware mode.");
     try {validate(model);}
     catch(const std::exception&) {
         if(color_flag==0xc0)throw;
@@ -496,8 +496,8 @@ gbcllr::Model desktop_boot_model(const DesktopBootContext& context,std::string_v
         validate(alternative);
         if(!boot&&!explicit_model)model=alternative;
         else throw std::runtime_error(alternative==Model::dmg?
-            "Enabled native enhancements require the DMG boot ROM.":
-            "Enabled native enhancements require the Game Boy Color boot ROM.");
+            "Enabled native enhancements require Game Boy hardware mode.":
+            "Enabled native enhancements require Game Boy Color hardware mode.");
     }
     return model;
 }
@@ -691,7 +691,7 @@ bool desktop_prepare(DesktopConfig& c,std::filesystem::path& rom,std::filesystem
                 included?nullptr:"Not available in this app."});
         }
         if(revisions.empty())revisions.push_back({title.c_str(),identity.c_str(),nullptr,nullptr,1,nullptr});
-        gi.rom_revisions=revisions.data();gi.num_rom_revisions=int(revisions.size());gi.needs_setup=1;
+        gi.rom_revisions=revisions.data();gi.num_rom_revisions=int(revisions.size());gi.needs_setup=0;
         gi.persist_setup=persist_setup;gi.persist_setup_ctx=&c;
 #ifdef GBCLLR_NETPLAY
         if(c.link_lobby_requested||c.coop_enabled)desktop_net_lobby(c,gi);
