@@ -25,8 +25,8 @@ struct Options {
     bool native = true;
 #endif
     bool sgb_service = false; // Preboot native protocol profile; display preferences are separate.
-    // Fixed before execution. Connected sessions retain reference picture
-    // timing until their native picture profile is separately qualified.
+    // Fixed before execution. Cable sessions preserve the caller's selected
+    // provider; HLE uses the native frame-picture service.
     bool reference_picture = false;
     uint64_t seed = 1;
     uint64_t rtc_epoch = 946684800;
