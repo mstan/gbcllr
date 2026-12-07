@@ -177,7 +177,7 @@ DesktopNetLobby* DesktopNetLobby::active=nullptr;
 void desktop_net_lobby(DesktopConfig& c,RecompLauncherCGameInfo& game) {
     if(c.package&&c.package->feature.plugin=="gbcllr.gen1.extended"&&c.extended_content)throw std::runtime_error("Extended content is not yet available for linked play.");
     if(c.gift_enabled||(c.package&&c.package->feature.gift))throw std::runtime_error("Native gifts require offline play. Unqueue the gift first.");
-    if(c.sgb_requested)throw std::runtime_error("Online play requires a native Color session.");
+    if(c.sgb_requested)throw std::runtime_error("Turn off Super Game Boy enhancements before linked play.");
     if(!coop_selection(c)&&c.package&&c.adaptive&&!gen2_selection(c))throw std::runtime_error("This enhancement has not been qualified for this cartridge pair. Select stock play first.");
     c.net_lobby.reset();
     c.net_lobby=std::make_shared<DesktopNetLobby>(c);

@@ -403,7 +403,9 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
     const RecompRuntimeUiItem linked_items[]={
         {"linked.rom","Linked play","Other cartridge","Both devices need the same two cartridges and starting saves.",RECOMP_RUNTIME_UI_TEXT},
         {"linked.browse","Linked play","Choose other cartridge",nullptr,RECOMP_RUNTIME_UI_ACTION},
+#if !GBCLLR_HLE_ONLY
         {"linked.boot","Linked play","Other boot ROM (optional)","Blank uses this console's boot ROM.",RECOMP_RUNTIME_UI_TEXT},
+#endif
         {"linked.save","Linked play","Other native save (optional)","Blank starts the other cartridge with no saved progress.",RECOMP_RUNTIME_UI_TEXT},
         {"linked.state","Linked play","Prepared paired checkpoint (optional)","Uses a separate linked-native.sav so original native saves are preserved.",RECOMP_RUNTIME_UI_TEXT},
         {"linked.lobby","Linked play","Open linked-play lobby","Choose Online or LAN, then restart both consoles from the selected starting progress.",RECOMP_RUNTIME_UI_ACTION}
