@@ -81,7 +81,7 @@ struct DesktopConfig {
 };
 
 // The launcher rechecks this context after boot and mod choices change.
-// A missing boot is allowed only by the explicit skip-launcher path.
+// HLE uses native post-boot initialization without a boot ROM.
 struct DesktopBootContext {
     DesktopConfig& config;
     std::optional<gbcllr::Model> explicit_model;

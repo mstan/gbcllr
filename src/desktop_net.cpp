@@ -177,7 +177,7 @@ DesktopNetLobby* DesktopNetLobby::active=nullptr;
 void desktop_net_lobby(DesktopConfig& c,RecompLauncherCGameInfo& game) {
     if(c.package&&c.package->feature.plugin=="gbcllr.gen1.extended"&&c.extended_content)throw std::runtime_error("Extended content is not yet available for linked play.");
     if(c.gift_enabled||(c.package&&c.package->feature.gift))throw std::runtime_error("Native gifts require offline play. Unqueue the gift first.");
-    if(c.sgb_requested)throw std::runtime_error("Online play requires a native Color session.");
+    if(c.sgb_requested)throw std::runtime_error("Turn off Super Game Boy enhancements before linked play.");
     if(!coop_selection(c)&&c.package&&c.adaptive&&!gen2_selection(c))throw std::runtime_error("This enhancement has not been qualified for this cartridge pair. Select stock play first.");
     c.net_lobby.reset();
     c.net_lobby=std::make_shared<DesktopNetLobby>(c);
@@ -209,8 +209,12 @@ void desktop_net_launch(DesktopConfig& c,const RecompLauncherCNetplayLaunch& lau
         auto& room=*c.net_lobby;
         start->images[0]=gbcllr::read_file(std::filesystem::u8path(c.rom));start->machines[0]=primary;
         auto& machine=start->machines[0];machine.model=gbcllr::Model::cgb;
+#if GBCLLR_HLE_ONLY
+        machine.boot_rom.clear(); // Existing native Color post-boot provider.
+#else
         if(!c.boot.empty())machine.boot_rom=gbcllr::read_file(std::filesystem::u8path(c.boot));
         if(gbcllr::sha256(machine.boot_rom)!="b4f2e416a35eef52cba161b159c7c8523a92594facb924b3ede0d722867c50c7")throw std::runtime_error("Select the verified Color boot ROM for co-op.");
+#endif
         gbcllr::NativeFeature feature;feature.plugin="gbcllr.xtreme2.coop";feature.player1_character=room.first;feature.weapon_cycle=room.shoulders;feature.smooth_gameplay=room.smooth;
         machine.mods={feature};start->options.topology=gbcllr::NetTopology::xtreme2_coop;
         start->options.coop_width=room.width;start->options.coop_shared=room.shared;
@@ -225,17 +229,27 @@ void desktop_net_launch(DesktopConfig& c,const RecompLauncherCNetplayLaunch& lau
         if(!compiled)throw std::runtime_error("This build does not include both selected cartridges.");
     }
     start->machines[local]=primary;start->machines[local].mods.clear();
+#if GBCLLR_HLE_ONLY
+    start->machines[local].boot_rom.clear();
+    start->machines[remote]=start->machines[local];
+    start->machines[remote].model=(start->images[remote].size()>0x143&&
+        (start->images[remote][0x143]&0x80))?gbcllr::Model::cgb:gbcllr::Model::dmg;
+#else
     if(!c.boot.empty())start->machines[local].boot_rom=gbcllr::read_file(std::filesystem::u8path(c.boot));
     start->machines[remote]=start->machines[local];
     if(!c.link_boot.empty())start->machines[remote].boot_rom=gbcllr::read_file(std::filesystem::u8path(c.link_boot));
+#endif
     for(unsigned i=0;i<2;++i) {
-        auto& options=start->machines[i];auto sha=gbcllr::sha256(options.boot_rom);
+        auto& options=start->machines[i];
+#if !GBCLLR_HLE_ONLY
+        auto sha=gbcllr::sha256(options.boot_rom);
         if(sha!="cf053eccb4ccafff9e67339d4e78e98dce7d1ed59be819d2a1ba2232c6fce1c7"&&
            sha!="b4f2e416a35eef52cba161b159c7c8523a92594facb924b3ede0d722867c50c7")
             throw std::runtime_error("Select the verified boot ROM for each console.");
         options.model=options.boot_rom.size()>256?gbcllr::Model::cgb:gbcllr::Model::dmg;
+#endif
         if(start->images[i].size()>0x143&&start->images[i][0x143]==0xc0&&options.model!=gbcllr::Model::cgb)
-            throw std::runtime_error("The selected cartridge needs a Game Boy Color boot ROM.");
+             throw std::runtime_error("The selected cartridge needs Game Boy Color hardware mode.");
     }
     if(gen2_pair(c)&&start->machines[0].model==gbcllr::Model::cgb&&start->machines[1].model==gbcllr::Model::cgb) {
         // Fixed, portable, value-preserving simulation observers on both

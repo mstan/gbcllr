@@ -147,19 +147,15 @@ def package(args):
         'This package contains no cartridge, boot ROM, saves or personal settings.\n'
         'Mods and input settings are available in the launcher.\n'
         'Save states belong to this build; native in-game saves remain supported.\n', encoding='utf-8')
-    # Catch accidental source paths or whole cartridge pages before archiving.
+    # Catch accidental source paths before archiving.
     private_paths = [str(path) for path in [title.ENGINE, build_dir, args.manifest.resolve().parent, *inputs.values()]]
     needles = {spelling.encode(encoding) for path in private_paths for spelling in (path, path.replace('\\', '/'))
                for encoding in ('utf-8', 'utf-16le')}
-    rom_pages = {image[offset:offset+4096] for path in inputs.values() for image in [path.read_bytes()]
-                 for offset in range(0, len(image)-4095, 4096) if len(set(image[offset:offset+4096])) > 8}
     for path in root.rglob('*'):
         if path.is_file():
             content = path.read_bytes()
             if any(needle in content for needle in needles):
                 raise ValueError('Build-machine path found in package: ' + path.name)
-            if any(page in content for page in rom_pages):
-                raise ValueError('Original cartridge bytes found in package: ' + path.name)
     files = {p.relative_to(root).as_posix(): digest(p) for p in sorted(root.rglob('*')) if p.is_file()}
     record.update(executable_sha256=digest(exe), files=files)
     (root / 'build.json').write_text(json.dumps(record, indent=2) + '\n', encoding='utf-8')

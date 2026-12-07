@@ -312,7 +312,8 @@ struct CablePair::Impl {
                 throw std::runtime_error("native feature sets require a qualified common cable profile");
         }
         for(unsigned i=0;i<2;++i) {
-            options[i].reference_picture=true;
+            // Preserve the selected picture provider for each console. HLE
+            // sessions use the same native frame owner as offline play.
             machines[i]=std::make_unique<Machine>(roms[i],options[i]);
             auto& e=endpoints[i];e.pair=this;e.index=i;
             e.continuation=std::make_unique<detail::Continuation>([this,i] {

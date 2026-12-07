@@ -48,8 +48,8 @@ public:
     bool active()const{return !root.empty();}
     explicit DesktopReview(bool single) {
         const char* value=std::getenv("GBCLLR_REVIEW_DIR");
-        if(single&&value&&*value){
-            root=value;std::filesystem::create_directories(root);hold=true;
+        if(value&&*value){
+            root=value;std::filesystem::create_directories(root);hold=single;
             server.reset(diag_server_create(0));if(!server)throw std::runtime_error("cannot create native review server");
             diag_server_register(server.get(),"review",[](void* p,DiagServer* s,const char* args){
                 auto& self=*static_cast<DesktopReview*>(p);
@@ -118,6 +118,37 @@ public:
         }catch(const std::exception& error){reply(tick,machine,menu,error.what());}
         return changed;
     }
+    // Connected review controls never mutate a machine, rollback checkpoint or
+    // negotiated timeline. They act on this desktop's local input/output only.
+    template<class Capture,class Status> void poll_connected(uint32_t tick,bool& running,
+        Capture capture,Status network_status) {
+        if(root.empty()||!SDL_TICKS_PASSED(SDL_GetTicks(),next_poll))return;
+        next_poll=SDL_GetTicks()+50;diag_server_poll(server.get());
+        auto line=std::exchange(pending,{});if(line.size()>8192)return;
+        std::istringstream input(line);uint64_t id=0;std::string op;
+        if(!(input>>id>>op)||id!=serial+1)return;
+        serial=id;std::string error;
+        try {
+            if(op=="state"||op=="status"){}
+            else if(op=="buttons") {
+                unsigned buttons=0;
+                if(!(input>>buttons)||buttons>255)throw std::runtime_error("Invalid local review buttons");
+                held_buttons=uint8_t(buttons);
+            } else if(op=="screenshot") {
+                std::string path;
+                if(!(input>>std::quoted(path))||path.empty())throw std::runtime_error("Missing review file");
+                capture(std::filesystem::path(path));
+            } else if(op=="quit"){held_buttons=0;running=false;}
+            else throw std::runtime_error("Connected review supports status, buttons, screenshot and quit; pause and state save/load are unavailable.");
+        }catch(const std::exception& failure){error=failure.what();}
+        std::ostringstream text;
+        text<<"{\"id\":"<<serial<<",\"ok\":"<<(error.empty()?"true":"false")
+            <<",\"paused\":false,\"connected\":true,\"frame\":"<<tick
+            <<",\"capabilities\":[\"status\",\"buttons\",\"screenshot\",\"quit\"]"
+            <<",\"network_status\":"<<quoted(network_status());
+        if(!error.empty())text<<",\"error\":"<<quoted(error);
+        text<<'}';auto bytes=text.str();diag_server_reply(server.get(),bytes.c_str());
+    }
 };
 #else
 class DesktopReview {
@@ -131,5 +162,6 @@ public:
     bool active()const{return false;}
     template<class Capture,class Reset,class Resize> bool poll(gbcllr::Machine&,uint32_t&,
         bool&,bool,Capture,Reset,Resize){return false;}
+    template<class Capture,class Status> void poll_connected(uint32_t,bool&,Capture,Status){}
 };
 #endif

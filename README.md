@@ -25,7 +25,12 @@ python gbcllr/tools/title.py --manifest games.json --rom red=/owned/red.gb --rom
 Supply each variant declared in the manifest. These paths are build inputs;
 neither the original cartridge nor its path is included in the player package.
 The shared launcher's picker validates and remembers the player's cartridge.
-Normal offline startup uses the native post-boot provider and needs no boot ROM.
+Offline and connected HLE sessions use the native post-boot provider and need
+no boot ROM. Cable sessions preserve each console's selected native picture
+provider; the other cartridge's header selects its DMG or Color hardware mode.
+The named LLE build retains its verified boot-ROM path. Xtreme 2 co-op uses the
+existing native Color post-boot provider. Cartridge selection stays in the
+normal launcher, without a setup wizard.
 
 `--quality quick` is the default for agent-only local engineering. Windows builds
 use MinGW and Ninja. `--quality optimized` selects Release and supported link-time
