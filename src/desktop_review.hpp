@@ -120,8 +120,8 @@ public:
     }
     // Connected review controls never mutate a machine, rollback checkpoint or
     // negotiated timeline. They act on this desktop's local input/output only.
-    template<class Capture> void poll_connected(uint32_t tick,bool& running,
-        Capture capture,std::string_view network_status) {
+    template<class Capture,class Status> void poll_connected(uint32_t tick,bool& running,
+        Capture capture,Status network_status) {
         if(root.empty()||!SDL_TICKS_PASSED(SDL_GetTicks(),next_poll))return;
         next_poll=SDL_GetTicks()+50;diag_server_poll(server.get());
         auto line=std::exchange(pending,{});if(line.size()>8192)return;
@@ -145,7 +145,7 @@ public:
         text<<"{\"id\":"<<serial<<",\"ok\":"<<(error.empty()?"true":"false")
             <<",\"paused\":false,\"connected\":true,\"frame\":"<<tick
             <<",\"capabilities\":[\"status\",\"buttons\",\"screenshot\",\"quit\"]"
-            <<",\"network_status\":"<<quoted(network_status);
+            <<",\"network_status\":"<<quoted(network_status());
         if(!error.empty())text<<",\"error\":"<<quoted(error);
         text<<'}';auto bytes=text.str();diag_server_reply(server.get(),bytes.c_str());
     }
@@ -162,6 +162,6 @@ public:
     bool active()const{return false;}
     template<class Capture,class Reset,class Resize> bool poll(gbcllr::Machine&,uint32_t&,
         bool&,bool,Capture,Reset,Resize){return false;}
-    template<class Capture> void poll_connected(uint32_t,bool&,Capture,std::string_view){}
+    template<class Capture,class Status> void poll_connected(uint32_t,bool&,Capture,Status){}
 };
 #endif

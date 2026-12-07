@@ -631,7 +631,7 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
             if(review.wants_play&&paused)toggle_menu();
         }
 #ifdef GBCLLR_NETPLAY
-        if(net&&review.active())review.poll_connected(tick,running,capture_review,net->diagnostics());
+        if(net&&review.active())review.poll_connected(tick,running,capture_review,[&]{return net->diagnostics();});
 #endif
         SDL_RenderPresent(renderer.get());
         const gbcllr::Machine* observed=solo;
