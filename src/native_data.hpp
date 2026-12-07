@@ -47,8 +47,13 @@ using NativeDataSourceRequirement=TitleContentSource;
 std::span<const NativeDataSourceRequirement> native_data_source_requirements(std::string_view cartridge);
 std::string add_native_data_source(const std::filesystem::path& original,std::string_view expected_id={});
 void remove_native_data_source(std::string_view id);
+// Whether this profile's choice for <id> passed the identity check and is still there.
+bool native_data_source_selected(std::string_view id);
 std::vector<uint8_t> prepare_legacy_battery(std::string_view cartridge,std::span<const uint8_t> bytes,std::span<const uint8_t> original);
 std::string_view native_data_identity(std::string_view kind);
-// All entry points enforce the same selected-mod failure contract.
-void require_native_data(std::string_view cartridge,std::span<const NativeFeature> features);
+// All entry points enforce the same selected-mod failure contract; the text
+// names the control the player has (launcher Mods or command-line options).
+enum class NativeDataStart {launcher,command_line};
+void require_native_data(std::string_view cartridge,std::span<const NativeFeature> features,
+    NativeDataStart start=NativeDataStart::launcher);
 }

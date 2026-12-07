@@ -108,12 +108,22 @@ std::string_view native_data_identity(std::string_view kind){auto found=loaded.f
 std::span<const NativeDataSourceRequirement> native_data_source_requirements(std::string_view cartridge){auto title=title_variant(cartridge);return title?title->content_sources:std::span<const NativeDataSourceRequirement>{};}
 std::string add_native_data_source(const std::filesystem::path& original,std::string_view expected_id){
     auto path=std::filesystem::absolute(original);auto identity=sha256(read_file(path));
-    for(const auto& title:title_definition().variants)for(const auto& requirement:title.content_sources)if(identity==requirement.sha256&&(expected_id.empty()||expected_id==requirement.id)){
-        std::lock_guard guard(prepare_mutex);content_sources.insert_or_assign(std::string(requirement.id),path);failures.clear();return std::string(requirement.id);
+    std::vector<std::string_view> names; // The cartridges this choice could have been.
+    for(const auto& title:title_definition().variants)for(const auto& requirement:title.content_sources){
+        if(!expected_id.empty()&&expected_id!=requirement.id)continue;
+        if(identity==requirement.sha256){
+            std::lock_guard guard(prepare_mutex);content_sources.insert_or_assign(std::string(requirement.id),path);failures.clear();return std::string(requirement.id);
+        }
+        if(std::find(names.begin(),names.end(),requirement.name)==names.end())names.push_back(requirement.name);
     }
+    if(names.size()==1)throw std::runtime_error("That file is not "+std::string(names.front())+". Choose your original "+std::string(names.front())+" cartridge.");
     throw std::runtime_error("Choose the original cartridge listed for this mod.");
 }
 void remove_native_data_source(std::string_view id){std::lock_guard guard(prepare_mutex);content_sources.erase(std::string(id));failures.clear();}
+bool native_data_source_selected(std::string_view id){
+    std::lock_guard guard(prepare_mutex);auto found=content_sources.find(id);std::error_code error;
+    return found!=content_sources.end()&&std::filesystem::is_regular_file(found->second,error);
+}
 std::string native_data_failure(std::string_view cartridge){
     std::lock_guard guard(prepare_mutex);auto found=failures.find(cartridge);return found==failures.end()?std::string{}:found->second;
 }
@@ -122,18 +132,25 @@ std::vector<uint8_t> prepare_legacy_battery(std::string_view cartridge,std::span
         if(auto import=data_kind(title->native_data).legacy_battery)return import(cartridge,bytes,original);
     return {bytes.begin(),bytes.end()};
 }
-void require_native_data(std::string_view cartridge,std::span<const NativeFeature> features){
+void require_native_data(std::string_view cartridge,std::span<const NativeFeature> features,NativeDataStart start){
     const auto* title=title_variant(cartridge);if(!title||title->native_data.empty())return;
     const auto& kind=data_kind(title->native_data);
     const bool needed=std::any_of(features.begin(),features.end(),[&](const auto& feature){
         return kind.required_plugin.empty()?feature.colorization:feature.plugin==kind.required_plugin;
     });
     if(needed){
+        // Name the control this player has: launcher Mods, or command-line options.
+        const bool launcher=start==NativeDataStart::launcher;
+        const std::string off=launcher?"Turn the mod off to play.":"Start without that --mod-package to play.";
         auto failure=native_data_failure(cartridge);
-        if(!failure.empty())throw std::runtime_error(failure+". Turn the mod off to play.");
+        if(!failure.empty())throw std::runtime_error(failure+". "+off);
         if(native_data_identity(title->native_data).empty()){
-            if(!title->content_sources.empty())throw std::runtime_error("Choose your original "+std::string(title->content_sources.front().name)+" cartridge in Mods, then choose Play.");
-            throw std::runtime_error("This mod's extra game data is unavailable. Turn the mod off to play.");
+            if(!title->content_sources.empty()){
+                const std::string name(title->content_sources.front().name);
+                throw std::runtime_error(launcher?"Choose your original "+name+" cartridge in Mods, then choose Play.":
+                    "Give your original "+name+" cartridge with --content-rom FILE.");
+            }
+            throw std::runtime_error("This mod's extra game data is unavailable. "+off);
         }
     }
 }
