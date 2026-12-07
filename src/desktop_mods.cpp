@@ -159,9 +159,12 @@ int option_get(void* p,const char* package,const char* f,int i,RecompLauncherCMo
   auto sources=gbcllr::native_data_source_requirements(c.package_identity);
   if(size_t(i)>=sources.size())return 0;const auto& source=sources[i];
   copy(out->id,"source-"+std::string(source.id));copy(out->label,std::string(source.name));
-  copy(out->description,"Choose your original cartridge. The app prepares the added Pokemon automatically.");
+  // A remembered problem with the shared library's copy replaces the hint.
+  auto note=gbcllr::native_data_source_note(source.id);
+  copy(out->description,note.empty()?"Choose your original cartridge. The app prepares the added Pokemon automatically.":note+" Choose your original cartridge.");
+  // This profile's choice, else the copy found in the shared cartridge library.
   auto selected=c.content_images.find(std::string(source.id));
-  if(selected!=c.content_images.end())copy(out->value,selected->second);
+  copy(out->value,selected!=c.content_images.end()?selected->second:gbcllr::native_data_source_path(source.id));
   out->type=RECOMP_MOD_OPTION_TEXT;return 1;
  }
  if(sgb_identity(c,package,f)){
@@ -234,7 +237,7 @@ int option_set(void* p,const char* package,const char* f,const char* option,cons
    try {
     if(!*v){gbcllr::remove_native_data_source(source.id);c.content_images.erase(std::string(source.id));}
     else {
-     gbcllr::add_native_data_source(std::filesystem::u8path(v),source.id);
+     gbcllr::add_native_data_source(std::filesystem::u8path(v),source.id,gbcllr::NativeDataSourceOrigin::picker);
      c.content_images[std::string(source.id)]=v;
     }
     c.persist();c.mod_error.clear();return 1;
@@ -278,7 +281,11 @@ int prepare_with_progress(void* p,const char* image,int (*report)(void*,float,co
   if(report&&!report(report_ctx,-1,"Preparing game data..."))return 0;
   auto prepared=c;
   desktop_stage_cartridge(prepared,std::filesystem::u8path(image?image:""));
-  if(report&&!report(report_ctx,1,"Game data ready"))return 0;
+  // Say what happened: a failed or impossible preparation is not "ready".
+  std::string outcome="Game data ready";
+  if(auto failure=gbcllr::native_data_failure(prepared.package_identity);!failure.empty())outcome="Game data could not be prepared: "+failure;
+  else try{auto check=prepared;check.session_mods=true;desktop_require_native_data(check);}catch(const std::exception& e){outcome=e.what();}
+  if(report&&!report(report_ctx,1,outcome.c_str()))return 0;
   c=std::move(prepared);c.mod_error.clear();return 1;
  }catch(const std::exception& e){c.mod_error=e.what();return 0;}
 }

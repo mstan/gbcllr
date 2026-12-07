@@ -47,7 +47,45 @@ struct Loaded {std::string rom;std::shared_ptr<const NativeData> data;};
 std::map<std::string,Loaded,std::less<>> loaded;
 std::map<std::string,std::string,std::less<>> failures; // Original cartridge -> this run's preparation failure.
 std::mutex prepare_mutex;
-std::map<std::string,std::filesystem::path,std::less<>> content_sources;
+struct ContentSource {std::filesystem::path path;bool remembered=false;}; // remembered: found through the shared library
+std::map<std::string,ContentSource,std::less<>> content_sources;
+std::map<std::string,std::string,std::less<>> content_notes; // Why a remembered copy could not be used.
+NativeDataSourceLibrary library;
+// The original-image identity check every donor passes, whatever chose it.
+// Returns the requirement it satisfies, or throws the player-facing reason.
+const NativeDataSourceRequirement& validate_source(const std::filesystem::path& path,std::string_view expected_id){
+    const auto identity=sha256(read_file(path));
+    std::vector<std::string_view> names;
+    for(const auto& title:title_definition().variants)for(const auto& requirement:title.content_sources){
+        if(!expected_id.empty()&&expected_id!=requirement.id)continue;
+        if(identity==requirement.sha256)return requirement;
+        if(std::find(names.begin(),names.end(),requirement.name)==names.end())names.push_back(requirement.name);
+    }
+    if(names.size()==1)throw std::runtime_error("That file is not "+std::string(names.front())+". Choose your original "+std::string(names.front())+" cartridge.");
+    throw std::runtime_error("Choose the original cartridge listed for this mod.");
+}
+// A declared donor with no usable selection: the shared library's copy, by
+// its declared SHA-256, through the same identity check. Caller holds prepare_mutex.
+void resolve_source(const NativeDataSourceRequirement& requirement){
+    if(!library.find)return;
+    const std::string id(requirement.id);
+    if(auto found=content_sources.find(id);found!=content_sources.end()){
+        std::error_code error;if(std::filesystem::is_regular_file(found->second.path,error))return; // A valid explicit selection wins.
+    }
+    std::string path;auto state=library.find(requirement,path);
+    if(state==NativeDataSourceLibrary::State::none)return;
+    if(state==NativeDataSourceLibrary::State::valid){
+        try {
+            const auto file=std::filesystem::u8path(path);validate_source(file,requirement.id);
+            content_sources.insert_or_assign(id,ContentSource{std::filesystem::absolute(file),true});
+            content_notes.erase(id);failures.clear();return;
+        }catch(const std::exception&){state=NativeDataSourceLibrary::State::changed;}
+    }
+    const std::string name(requirement.name);
+    content_notes.insert_or_assign(id,"Your remembered "+name+" at "+path+(state==NativeDataSourceLibrary::State::unreachable?
+        " cannot be reached.":state==NativeDataSourceLibrary::State::missing?" is missing.":" has changed."));
+    if(state!=NativeDataSourceLibrary::State::unreachable&&library.forget_invalid)library.forget_invalid(requirement);
+}
 std::filesystem::path executable_root(){
 #ifdef _WIN32
     std::wstring path(32768,L'\0');auto length=GetModuleFileNameW(nullptr,path.data(),DWORD(path.size()));
@@ -106,14 +144,33 @@ NativeData::NativeData(std::span<const uint8_t> input,std::string_view original)
 }
 std::string_view native_data_identity(std::string_view kind){auto found=loaded.find(kind);return found==loaded.end()?std::string_view{}:found->second.data->identity();}
 std::span<const NativeDataSourceRequirement> native_data_source_requirements(std::string_view cartridge){auto title=title_variant(cartridge);return title?title->content_sources:std::span<const NativeDataSourceRequirement>{};}
-std::string add_native_data_source(const std::filesystem::path& original,std::string_view expected_id){
-    auto path=std::filesystem::absolute(original);auto identity=sha256(read_file(path));
-    for(const auto& title:title_definition().variants)for(const auto& requirement:title.content_sources)if(identity==requirement.sha256&&(expected_id.empty()||expected_id==requirement.id)){
-        std::lock_guard guard(prepare_mutex);content_sources.insert_or_assign(std::string(requirement.id),path);failures.clear();return std::string(requirement.id);
+void use_native_data_source_library(NativeDataSourceLibrary shared){std::lock_guard guard(prepare_mutex);library=std::move(shared);}
+std::string add_native_data_source(const std::filesystem::path& original,std::string_view expected_id,NativeDataSourceOrigin origin){
+    auto path=std::filesystem::absolute(original);
+    const auto& requirement=validate_source(path,expected_id);
+    std::lock_guard guard(prepare_mutex);
+    content_sources.insert_or_assign(std::string(requirement.id),ContentSource{path,false});
+    content_notes.erase(std::string(requirement.id));failures.clear();
+    // The picker's validated choice is remembered for every profile and title;
+    // a profile's earlier choice joins the library once, when it has none.
+    if(library.remember&&origin!=NativeDataSourceOrigin::command_line){
+        std::string remembered;
+        if(origin==NativeDataSourceOrigin::picker||!library.find||library.find(requirement,remembered)!=NativeDataSourceLibrary::State::valid)
+            library.remember(requirement,path_text(path));
     }
-    throw std::runtime_error("Choose the original cartridge listed for this mod.");
+    return std::string(requirement.id);
 }
 void remove_native_data_source(std::string_view id){std::lock_guard guard(prepare_mutex);content_sources.erase(std::string(id));failures.clear();}
+void resolve_native_data_sources(){
+    std::lock_guard guard(prepare_mutex);
+    for(const auto& title:title_definition().variants)for(const auto& requirement:title.content_sources)resolve_source(requirement);
+}
+std::string native_data_source_path(std::string_view id){
+    std::lock_guard guard(prepare_mutex);auto found=content_sources.find(id);return found==content_sources.end()?std::string{}:path_text(found->second.path);
+}
+std::string native_data_source_note(std::string_view id){
+    std::lock_guard guard(prepare_mutex);auto found=content_notes.find(id);return found==content_notes.end()?std::string{}:found->second;
+}
 std::string native_data_failure(std::string_view cartridge){
     std::lock_guard guard(prepare_mutex);auto found=failures.find(cartridge);return found==failures.end()?std::string{}:found->second;
 }
@@ -122,18 +179,25 @@ std::vector<uint8_t> prepare_legacy_battery(std::string_view cartridge,std::span
         if(auto import=data_kind(title->native_data).legacy_battery)return import(cartridge,bytes,original);
     return {bytes.begin(),bytes.end()};
 }
-void require_native_data(std::string_view cartridge,std::span<const NativeFeature> features){
+void require_native_data(std::string_view cartridge,std::span<const NativeFeature> features,NativeDataStart start){
     const auto* title=title_variant(cartridge);if(!title||title->native_data.empty())return;
     const auto& kind=data_kind(title->native_data);
     const bool needed=std::any_of(features.begin(),features.end(),[&](const auto& feature){
         return kind.required_plugin.empty()?feature.colorization:feature.plugin==kind.required_plugin;
     });
     if(needed){
+        const bool launcher=start==NativeDataStart::launcher;
+        const std::string off=launcher?"Turn the mod off to play.":"Start without that --mod-package to play.";
         auto failure=native_data_failure(cartridge);
-        if(!failure.empty())throw std::runtime_error(failure+". Turn the mod off to play.");
+        if(!failure.empty())throw std::runtime_error(failure+". "+off);
         if(native_data_identity(title->native_data).empty()){
-            if(!title->content_sources.empty())throw std::runtime_error("Choose your original "+std::string(title->content_sources.front().name)+" cartridge in Mods, then choose Play.");
-            throw std::runtime_error("This mod's extra game data is unavailable. Turn the mod off to play.");
+            if(!title->content_sources.empty()){
+                const auto& source=title->content_sources.front();const std::string name(source.name);
+                auto note=native_data_source_note(source.id);if(!note.empty())note+=' ';
+                throw std::runtime_error(note+(launcher?"Choose your original "+name+" cartridge in Mods, then choose Play.":
+                    "Give your original "+name+" cartridge with --content-rom FILE."));
+            }
+            throw std::runtime_error("This mod's extra game data is unavailable. "+off);
         }
     }
 }
@@ -167,7 +231,11 @@ void prepare_native_data(const std::filesystem::path& original,const std::filesy
     if(!data){
         std::filesystem::path source;
         if(!title->content_sources.empty()){
-            auto selected=content_sources.find(title->content_sources.front().id);if(selected!=content_sources.end()&&std::filesystem::is_regular_file(selected->second))source=selected->second;
+            resolve_source(title->content_sources.front()); // A profile without its own choice uses the shared library's.
+            auto selected=content_sources.find(title->content_sources.front().id);if(selected!=content_sources.end()&&std::filesystem::is_regular_file(selected->second.path)){
+                source=selected->second.path;
+                std::fprintf(stderr,"gbcllr: preparing game data from %s (%s)\n",path_text(source).c_str(),selected->second.remembered?"shared cartridge library":"selected for this profile");
+            }
             if(source.empty())return; // Stock Yellow does not require optional content.
         }
 #ifdef _WIN32

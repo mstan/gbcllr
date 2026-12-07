@@ -136,9 +136,9 @@ Title variants in `games.json` may declare these fields:
 | Field | Meaning |
 |---|---|
 | `native_data` | Presentation format from the shared `tools/native_data_registry.py` registry. Readers, resources, runtime binders and checksums are declared once there. |
-| `content_sources` | Optional source cartridges: a list containing `id`, friendly `name` and original-image `sha256`. Each current reader accepts one source. |
+| `content_sources` | Optional source cartridges: a list containing `id`, friendly `name` and original-image `sha256`. Each current reader accepts one source. The cartridge the player picks in Mods is remembered in the shared per-user cartridge library (recomp-ui, the same file the N64 titles use), so every profile and title that declares the same `sha256` finds it without a new pick; a profile's own pick wins. |
 | `native_hooks` | Named lists of `[bank, address]` or `[bank, address, argument]` values supplied to a native service. These are title data; the original image stays unchanged. |
-| `native_checkpoint` | Qualified checkpoint format: `frame-picture` or `tetris`; empty uses the ordinary checkpoint path. |
+| `native_checkpoint` | Qualified checkpoint format: `frame-picture`, or `direct` (offline DMG rewind keeps whole checkpoints instead of reverse pages; Mega Man V declares it); empty uses the ordinary checkpoint path. |
 | `dx_mod` | Optional independent native colour package, using the same path or `builtin:name` syntax as `mod`. |
 | `legacy_extended_save` | Old Extended-content battery-save ID, imported to separate `extended-native.sav` progress. |
 | `legacy_dx_save` | Old colour-content battery-save ID, imported to separate `dx-native.sav` progress. |

@@ -41,7 +41,7 @@
   },
   "recomp-ui": {
     "url": "https://github.com/RetroPortingToolKit/recomp-ui.git",
-    "revision": "fa7d2cb7d7d51af08eafc40255cf4d4657225e83",
+    "revision": "c04756c2a05711b5fdc82551859aa1d26a321870",
     "import": [
       "Git submodule"
     ],

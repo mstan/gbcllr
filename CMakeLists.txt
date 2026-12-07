@@ -103,6 +103,11 @@ find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
 if(BUILD_TESTING)
   add_test(NAME windows-runtime-notices-contract
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/windows_notices_test.py")
+  # Without the MSYS2 gcc the stage-gate cases cannot run: reported Skipped, not Passed.
+  set_tests_properties(windows-runtime-notices-contract PROPERTIES SKIP_RETURN_CODE 77)
+  if(MINGW)
+    set_property(TEST windows-runtime-notices-contract APPEND PROPERTY ENVIRONMENT "GBCLLR_TEST_GCC=${CMAKE_C_COMPILER}")
+  endif()
 endif()
 set(SAMEBOY ${CMAKE_CURRENT_SOURCE_DIR}/third_party/sameboy/Core)
 set_property(SOURCE src/machine.cpp ${SAMEBOY}/sm83_cpu.c ${SAMEBOY}/memory.c ${SAMEBOY}/mbc.c ${SAMEBOY}/timing.c ${SAMEBOY}/timing_elapsed.c APPEND PROPERTY COMPILE_DEFINITIONS GBCLLR_HEADROOM_COUNTERS=$<BOOL:${GBCLLR_HEADROOM_COUNTERS}>)
@@ -609,7 +614,7 @@ if(GBCLLR_SDL)
     endif()
     set(RECOMP_UI_ENABLE_MODS ON)
     include("${RECOMP_UI_ROOT}/recomp_ui.cmake")
-    target_sources(gbcllr-run PRIVATE src/desktop_mods.cpp)
+    target_sources(gbcllr-run PRIVATE src/desktop_mods.cpp src/desktop_cartridge_store.cpp) # Donors through the shared cartridge library.
     recomp_target_launcher_ui(gbcllr-run CONSOLE gb)
     recomp_target_runtime_ui_sdlrenderer2(gbcllr-run)
     if(GBCLLR_NETPLAY)
@@ -673,6 +678,12 @@ if(GBCLLR_SDL)
       target_link_libraries(native-data-failure-test PRIVATE gbcllr SDL2::SDL2)
       recomp_target_launcher_ui(native-data-failure-test CONSOLE gb) # Crystal picker registration.
       add_test(NAME native-data-failure-contract COMMAND native-data-failure-test ${CMAKE_CURRENT_SOURCE_DIR}/mods)
+      # Donors through the shared per-user cartridge library (recomp-ui's store).
+      add_executable(native-data-library-test tests/native_data_library_test.cpp src/desktop_cartridge_store.cpp
+        "${RECOMP_UI_ROOT}/src/common/recomp_cartridge_store.cpp" "${RECOMP_UI_ROOT}/src/common/sha256.c")
+      target_include_directories(native-data-library-test PRIVATE ${program_dir} "${RECOMP_UI_ROOT}/src" "${RECOMP_UI_ROOT}/src/common")
+      target_link_libraries(native-data-library-test PRIVATE gbcllr SDL2::SDL2)
+      add_test(NAME native-data-library-contract COMMAND native-data-library-test ${CMAKE_CURRENT_BINARY_DIR}/native-data-library-test.work)
       # Manual owned-cartridge check of the packaged provider and real field.
       if(GBCLLR_GEN1_EXTENDED_DATA)
         add_executable(gen1-extended-desktop-qa tests/gen1_extended_desktop_qa.cpp src/desktop_ui.cpp src/desktop_mods.cpp src/commands.cpp)

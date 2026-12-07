@@ -145,4 +145,11 @@ class StageGate(unittest.TestCase):
 
 
 if __name__ == '__main__':
-    unittest.main()
+    # CTest SKIP_RETURN_CODE: the stage-gate cases need the MSYS2 MinGW gcc;
+    # without it this contract is reported as skipped, never as passed.
+    result = unittest.main(exit=False).result
+    if not result.wasSuccessful():
+        sys.exit(1)
+    if any(isinstance(case, StageGate) for case, _ in result.skipped):
+        print(f'SKIPPED: stage-gate cases need the MSYS2 MinGW gcc ({GCC}); set GBCLLR_TEST_GCC', file=sys.stderr)
+        sys.exit(77)

@@ -2,6 +2,7 @@
 #include <gbcllr/machine.hpp>
 #include <gbcllr/title.hpp>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <memory>
 #include <span>
@@ -45,10 +46,39 @@ std::string native_data_failure(std::string_view cartridge);
 // Original donor cartridges supplied through the shared noninteractive interface.
 using NativeDataSourceRequirement=TitleContentSource;
 std::span<const NativeDataSourceRequirement> native_data_source_requirements(std::string_view cartridge);
-std::string add_native_data_source(const std::filesystem::path& original,std::string_view expected_id={});
+// Where a donor selection came from.
+enum class NativeDataSourceOrigin {
+    command_line, // --content-rom: this run only
+    profile,      // the profile's saved choice: joins the shared library when it has no usable copy
+    picker,       // chosen now in Mods: the shared library remembers it
+};
+// The player's one shared cartridge library (recomp-ui's per-user store in
+// the desktop app). Without one, donors come from explicit selections only.
+struct NativeDataSourceLibrary {
+    enum class State {none,valid,missing,changed,unreachable};
+    std::function<State(const NativeDataSourceRequirement&,std::string& path)> find;
+    std::function<bool(const NativeDataSourceRequirement&,const std::string& path)> remember;
+    std::function<void(const NativeDataSourceRequirement&)> forget_invalid; // the library's missing/changed rule
+};
+void use_native_data_source_library(NativeDataSourceLibrary library);
+// Checks the file against the declared identity (the original-image check),
+// then selects it. A valid explicit selection always wins over the library.
+std::string add_native_data_source(const std::filesystem::path& original,std::string_view expected_id={},
+    NativeDataSourceOrigin origin=NativeDataSourceOrigin::command_line);
 void remove_native_data_source(std::string_view id);
+// Declared donors with no usable explicit selection are looked up in the
+// library by their declared SHA-256 and pass the same identity check.
+// Preparation does this itself; the launcher calls it to show the result.
+void resolve_native_data_sources();
+// The donor file this run uses for <id> ("" none), and why a remembered copy
+// could not be used ("" none).
+std::string native_data_source_path(std::string_view id);
+std::string native_data_source_note(std::string_view id);
 std::vector<uint8_t> prepare_legacy_battery(std::string_view cartridge,std::span<const uint8_t> bytes,std::span<const uint8_t> original);
 std::string_view native_data_identity(std::string_view kind);
-// All entry points enforce the same selected-mod failure contract.
-void require_native_data(std::string_view cartridge,std::span<const NativeFeature> features);
+// All entry points enforce the same selected-mod failure contract; the text
+// names the control the player has (launcher Mods or command-line options).
+enum class NativeDataStart {launcher,command_line};
+void require_native_data(std::string_view cartridge,std::span<const NativeFeature> features,
+    NativeDataStart start=NativeDataStart::launcher);
 }

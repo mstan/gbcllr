@@ -141,7 +141,8 @@ void DesktopConfig::load() {
         else if(key=="content_image"){
             std::string id,path;if(in>>id>>std::quoted(path)){
                 content_images[id]=path;
-                try{gbcllr::add_native_data_source(std::filesystem::u8path(path),id);}catch(const std::exception&){} // The picker can repair a moved source.
+                // A moved file stays this profile's choice; the shared library or the picker supplies it meanwhile.
+                try{gbcllr::add_native_data_source(std::filesystem::u8path(path),id,gbcllr::NativeDataSourceOrigin::profile);}catch(const std::exception&){}
             }
         }
         else if(key=="boot")in>>std::quoted(boot);
@@ -195,6 +196,7 @@ void DesktopConfig::load() {
             else if(key=="view_width"&&(n==-1||(n>=160&&n<=4096))){view_width=n;mod_width_saved=true;}
         }
     }
+    gbcllr::resolve_native_data_sources(); // Donors this profile has not chosen come from the shared library.
     const bool migrate_turbo=existing&&legacy_preferences&&!turbo_saved;
     if(migrate_turbo)import_legacy_preferences(true);
     for(auto& key:keys)if(key>=SDL_NUM_SCANCODES)key=0;

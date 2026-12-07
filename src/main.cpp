@@ -20,6 +20,9 @@
 #endif
 
 namespace gbcllr {void execute_commands(Machine&,const std::filesystem::path&,bool*);}
+#ifdef RECOMP_LAUNCHER
+void desktop_use_shared_cartridge_store(); // desktop_cartridge_store.cpp
+#endif
 
 #ifdef GBCLLR_SDL
 #include "desktop_ui.hpp"
@@ -37,6 +40,9 @@ int desktop(gbcllr::Machine&, const std::filesystem::path&, bool,DesktopConfig&)
 int main(int argc,char** argv) {
     bool show_window_errors=false;
     try {
+#ifdef RECOMP_LAUNCHER
+        desktop_use_shared_cartridge_store(); // Donors chosen in any profile or title are found here.
+#endif
         std::vector<std::string> arguments;
 #ifdef _WIN32
         // The Windows narrow argv uses the active ANSI code page. Read the
@@ -138,7 +144,7 @@ int main(int argc,char** argv) {
         catch(const std::exception& error){std::cerr<<"gbcllr: "<<error.what()<<'\n';}
         if(!mod_package.empty()&&!window)opts.mods.push_back(gbcllr::read_mod_package(mod_package,gbcllr::sha256(image)).feature);
         for(const auto& package:additional_mods)opts.mods.push_back(gbcllr::read_mod_package(package,gbcllr::sha256(image)).feature);
-        gbcllr::require_native_data(gbcllr::sha256(image),opts.mods);
+        gbcllr::require_native_data(gbcllr::sha256(image),opts.mods,window?gbcllr::NativeDataStart::launcher:gbcllr::NativeDataStart::command_line);
         gbcllr::Machine m(image,opts);
         gbcllr::ExecutionExitReport execution_report("solo",[&]{return std::array{m.execution_stats()};});
 #ifdef GBCLLR_SDL

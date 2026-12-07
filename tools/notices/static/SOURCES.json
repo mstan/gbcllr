@@ -361,13 +361,13 @@
     }
    ]
   },
-  "recomp-ui-4ef33ae": {
+  "recomp-ui-c04756c": {
    "families": [
     "recomp-ui"
    ],
-   "version": "4ef33ae48817db042e18a702ae9ae4b3cb08b46f",
+   "version": "c04756c2a05711b5fdc82551859aa1d26a321870",
    "license": "MIT",
-   "url": "https://github.com/RetroPortingToolKit/recomp-ui/tree/4ef33ae48817db042e18a702ae9ae4b3cb08b46f",
+   "url": "https://github.com/RetroPortingToolKit/recomp-ui/tree/c04756c2a05711b5fdc82551859aa1d26a321870",
    "source": [
     {
      "path": "third_party/recomp-ui/LICENSE",
@@ -378,7 +378,7 @@
     {
      "staged": "licenses/recomp-ui.txt",
      "sha256_lf": "676252c9efb0849cc08cdba279318b4d62ae144c19a52a0aa7ab5ca845ae5ddc",
-     "upstream": "https://raw.githubusercontent.com/RetroPortingToolKit/recomp-ui/4ef33ae48817db042e18a702ae9ae4b3cb08b46f/LICENSE"
+     "upstream": "https://raw.githubusercontent.com/RetroPortingToolKit/recomp-ui/c04756c2a05711b5fdc82551859aa1d26a321870/LICENSE"
     }
    ]
   },
@@ -571,7 +571,7 @@
    "imgui-1.91.9b",
    "imgui-stb-1.91.9b",
    "tinyfiledialogs-3.21.3",
-   "recomp-ui-4ef33ae",
+   "recomp-ui-c04756c",
    "rbengine-2a03e73",
    "recomp-net-b37480c",
    "libjuice-1.7.2",

@@ -79,7 +79,7 @@ def load_title(path):
             for site in sites:
                 if not isinstance(site,list) or len(site) not in (2,3) or any(type(n) is not int or not 0<=n<=65535 for n in site):
                     raise ValueError('Native hook sites require uint16 bank, address and optional argument')
-        if game.get('native_checkpoint','') not in ('','tetris','frame-picture'):
+        if game.get('native_checkpoint','') not in ('','direct','frame-picture'):
             raise ValueError('Unsupported native checkpoint format')
         if game.get('dx_mod'):mod_file(path.parent,game['dx_mod'])
     for source in data.get('hooks',[]):title_file(path.parent,source)
