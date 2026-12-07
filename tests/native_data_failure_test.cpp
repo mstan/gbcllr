@@ -57,6 +57,11 @@ int main(int argc,char** argv){try{
  check(!c.session_mods,"refused Play changed the session's mod plan");
  const std::string refusal=provider.last_error(provider.ctx);
  check(refusal.find(failure)!=std::string::npos,"refusal does not carry the preparation failure: "+refusal);
+ // The progress dialog reports the failure, never "Game data ready".
+ std::string progress;
+ provider.prepare_with_progress(provider.ctx,cartridge.string().c_str(),[](void* out,float,const char* text){*static_cast<std::string*>(out)=text?text:"";return 1;},&progress);
+ check(progress.rfind("Game data could not be prepared: ",0)==0&&progress.find(failure)!=std::string::npos,"progress text after a failed preparation: "+progress);
+ std::cout<<"progress: "<<progress<<'\n';
  c.colorization=false;
  check(provider.commit(provider.ctx,cartridge.string().c_str())==1,"turning DX off did not allow Play");
 

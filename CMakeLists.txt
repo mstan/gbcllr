@@ -103,6 +103,11 @@ find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
 if(BUILD_TESTING)
   add_test(NAME windows-runtime-notices-contract
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/windows_notices_test.py")
+  # Without the MSYS2 gcc the stage-gate cases cannot run: reported Skipped, not Passed.
+  set_tests_properties(windows-runtime-notices-contract PROPERTIES SKIP_RETURN_CODE 77)
+  if(MINGW)
+    set_property(TEST windows-runtime-notices-contract APPEND PROPERTY ENVIRONMENT "GBCLLR_TEST_GCC=${CMAKE_C_COMPILER}")
+  endif()
 endif()
 set(SAMEBOY ${CMAKE_CURRENT_SOURCE_DIR}/third_party/sameboy/Core)
 set_property(SOURCE src/machine.cpp ${SAMEBOY}/sm83_cpu.c ${SAMEBOY}/memory.c ${SAMEBOY}/mbc.c ${SAMEBOY}/timing.c ${SAMEBOY}/timing_elapsed.c APPEND PROPERTY COMPILE_DEFINITIONS GBCLLR_HEADROOM_COUNTERS=$<BOOL:${GBCLLR_HEADROOM_COUNTERS}>)
@@ -673,6 +678,12 @@ if(GBCLLR_SDL)
       target_link_libraries(native-data-failure-test PRIVATE gbcllr SDL2::SDL2)
       recomp_target_launcher_ui(native-data-failure-test CONSOLE gb) # Crystal picker registration.
       add_test(NAME native-data-failure-contract COMMAND native-data-failure-test ${CMAKE_CURRENT_SOURCE_DIR}/mods)
+      # Donor messages: expected cartridge, --content-rom for command-line starts, Gen 2 status.
+      add_executable(native-data-messages-test tests/native_data_messages_test.cpp src/desktop_ui.cpp src/desktop_mods.cpp)
+      target_include_directories(native-data-messages-test PRIVATE ${program_dir} "${RECOMP_UI_ROOT}/src")
+      target_link_libraries(native-data-messages-test PRIVATE gbcllr SDL2::SDL2)
+      recomp_target_launcher_ui(native-data-messages-test CONSOLE gb)
+      add_test(NAME native-data-messages-contract COMMAND native-data-messages-test ${CMAKE_CURRENT_SOURCE_DIR}/mods)
       # Manual owned-cartridge check of the packaged provider and real field.
       if(GBCLLR_GEN1_EXTENDED_DATA)
         add_executable(gen1-extended-desktop-qa tests/gen1_extended_desktop_qa.cpp src/desktop_ui.cpp src/desktop_mods.cpp src/commands.cpp)

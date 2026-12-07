@@ -759,8 +759,8 @@ bool Machine::direct_checkpoint_history() const {
     const auto* title=title_variant(impl_->identity);
     if(!title||impl_->options.model!=Model::dmg||impl_->sgb)return false;
     // Keep the same trusted encoder/restore contract while bypassing reverse
-    // page comparison and patch assembly for this exact offline DMG title.
-    if(title->native_checkpoint=="tetris")return true;
+    // page comparison and patch assembly for a title that declares it.
+    if(title->native_checkpoint=="direct")return true;
     // The qualified native stock picture keeps bounded typed checkpoints.
     // Enhanced, reference, SGB and unrelated profiles retain reverse pages.
     return impl_->gb.llr_frame_picture_enabled&&title->native_checkpoint=="frame-picture";

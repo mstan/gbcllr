@@ -121,7 +121,9 @@ int feature_get(void* p,int i,RecompLauncherCModFeature* out) {
   if(i==1)out->option_count=int(gbcllr::native_data_source_requirements(c.package_identity).size());
   out->enabled=c.extended_content&&(i==1||c.expanded_encounters);
   const auto* title=gbcllr::title_variant(c.package_identity);
-  const bool needs_source=imported_species&&title&&gbcllr::native_data_identity(title->native_data).empty();
+  // Prepared data, or a valid Crystal already chosen in this profile, is enough.
+  const bool needs_source=imported_species&&title&&gbcllr::native_data_identity(title->native_data).empty()&&
+   !gbcllr::native_data_source_selected(gbcllr::native_data_source_requirements(c.package_identity).front().id);
   copy(out->status,out->enabled?(needs_source?"Choose Crystal with Browse":"Enabled"):i==2&&!c.extended_content?"Requires Extended content":"Disabled");out->channel=RECOMP_MOD_CHANNEL_EXPERIMENTAL;return 1;
  }
  if(i==1&&(xtreme2(c)||megaman(c))){
@@ -278,7 +280,11 @@ int prepare_with_progress(void* p,const char* image,int (*report)(void*,float,co
   if(report&&!report(report_ctx,-1,"Preparing game data..."))return 0;
   auto prepared=c;
   desktop_stage_cartridge(prepared,std::filesystem::u8path(image?image:""));
-  if(report&&!report(report_ctx,1,"Game data ready"))return 0;
+  // Say what happened: a failed or impossible preparation is not "ready".
+  std::string outcome="Game data ready";
+  if(auto failure=gbcllr::native_data_failure(prepared.package_identity);!failure.empty())outcome="Game data could not be prepared: "+failure;
+  else try{auto check=prepared;check.session_mods=true;desktop_require_native_data(check);}catch(const std::exception& e){outcome=e.what();}
+  if(report&&!report(report_ctx,1,outcome.c_str()))return 0;
   c=std::move(prepared);c.mod_error.clear();return 1;
  }catch(const std::exception& e){c.mod_error=e.what();return 0;}
 }
