@@ -35,8 +35,9 @@ normal launcher, without a setup wizard.
 `--quality quick` is the default for agent-only local engineering. Windows builds
 use MinGW and Ninja. `--quality optimized` selects Release and supported link-time
 optimization. Both use the same installed compiler cache. Development counters,
-rings exist only in quick builds; the local review listener is also available
-in optimized `--review` candidates. Enabling counters does not arm capture.
+rings exist in quick builds or an optimized `--review --review-costs` candidate;
+the local review listener is also available in optimized `--review` candidates.
+Enabling counters does not arm capture.
 The visible Diagnostics recording mod has its own saved
 choice and remains available in player builds.
 
@@ -47,6 +48,25 @@ specialization, not high-level game logic. Every app exit reports native and
 interpreted retired guest instructions and their comparable native percentage.
 `--execution LLE` is a deliberate reference build. `--execution QA_STOP_ON_MISS`
 is a quick-only investigation build; it is never a player release.
+
+Compatible cycle-continuation cable profiles coalesce unobserved active serial
+intervals and exchange handoffs by default. Normal desktop LAN uses this
+profile. The generic cable API and command-line default retain their common
+instruction-boundary contract, including independent mutations between calls;
+that compatibility profile does not receive active serial coalescing. Native
+blocks and explicitly unbatched builds also retain their supported scheduling.
+CMake reports the compiled capabilities, and cable costs/network diagnostics
+report their actual engagement and uncoalesced continuation yields. The two
+capabilities enter both strict and qualified peer build identities. Supported
+linked mod sets use the same path; guarded loaded-image and RAM writes retain
+their existing validation and rollback contracts.
+
+The queried review-cost record separates direct edge resolution from the broad
+edge-resume span, which includes required guest execution. Its edge-roundtrip
+counter instead sums scheduler work, continuation transitions and wire callback
+work while excluding guest execution. Direct resolution is already included in
+scheduler work and must not be added a second time. The finite connected input
+profile is a review-only input source; completion holds both peers at input EOF.
 
 Package from clean default-branch source with the exact committed engine pin:
 

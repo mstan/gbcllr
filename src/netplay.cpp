@@ -360,6 +360,9 @@ struct NetSession::Impl {
         if(q==RNET_RB_QUIESCE_NONE&&rnet_session_peer_disconnected(binding,5000))throw std::runtime_error("network peer disconnected");
         if(admitted==RNET_RB_ADMIT_STALL)return false;
         uint32_t frame=tick;bool present=!resim&&uint64_t(frame)>=presented_until&&(bool(options.present)||bool(options.present_view));
+#if GBCLLR_HEADROOM_COUNTERS
+        if(!coop)cable->headroom_frame_context(frame,resim,present);
+#endif
         if(coop)world->run_frame(buttons[0],buttons[1]);else cable->run_frame(buttons[0].buttons,buttons[1].buttons);
         std::vector<int16_t> local_audio;
         if(coop){auto samples=world->take_audio();if(present)local_audio=std::move(samples);}
@@ -424,7 +427,13 @@ std::string NetSession::diagnostics() const {
     char text[1024]{};
     if(impl_->started)rnet_rb_driver_debug_state(impl_->driver.get(),text,sizeof text);
     else std::strcpy(text,"startup pending");
-    auto s=stats();return std::string(text)+" tick="+std::to_string(s.tick)+" confirmed="+std::to_string(s.confirmed)+
+    std::string cable;
+    if(impl_->cable) {
+        const auto c=impl_->cable->execution_stats();
+        cable=" cable_active_horizons="+std::to_string(c.active_horizons)+" cable_byte_operations="+std::to_string(c.byte_operations)+
+            " cable_native_exchange_allowed="+std::to_string(c.native_exchange_allowed)+" cable_uncoalesced_yields="+std::to_string(c.uncoalesced_yields);
+    }
+    auto s=stats();return std::string(text)+" tick="+std::to_string(s.tick)+" confirmed="+std::to_string(s.confirmed)+cable+
         " held="+std::to_string(settled())+" drained="+std::to_string(drained());
 }
 std::vector<ExecutionStats> NetSession::execution_stats() const {

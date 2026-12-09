@@ -89,8 +89,11 @@ def package(args):
         raise ValueError('Player and review packages require the optimized build setting')
     build_dir, data, inputs, record = title.build(args)
     cache = dict(re.findall(r'^([^/#:\n]+):[^=\n]+=(.*)$', (build_dir / 'CMakeCache.txt').read_text(), re.MULTILINE))
-    if cache.get('CMAKE_BUILD_TYPE') != 'Release' or cache.get('GBCLLR_HEADROOM_COUNTERS') != 'OFF':
+    if cache.get('CMAKE_BUILD_TYPE') != 'Release':
         raise ValueError('Release packaging refuses a quick or instrumented build tree')
+    if cache.get('GBCLLR_HEADROOM_COUNTERS') != 'OFF' and not (
+            args.review and getattr(args, 'review_costs', False) and cache.get('GBCLLR_REVIEW_COSTS') == 'ON'):
+        raise ValueError('Host costs can be packaged only as an explicit optimized private review')
     if not args.review and cache.get('GBCLLR_DESKTOP_REVIEW') != 'OFF':
         raise ValueError('Release packaging refuses development review controls')
     if any(cache.get(key) for key in ('GBCLLR_SML2_COLOR_DATA', 'GBCLLR_MM12_DX_DATA',

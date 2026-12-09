@@ -1,4 +1,5 @@
 #include <gbcllr/netplay.hpp>
+#include <gbcllr/net_input_profile.hpp>
 #include <gbcllr/execution_report.hpp>
 #include <chrono>
 #include <fstream>
@@ -53,15 +54,7 @@ int main(int argc,char** argv) {try {
     if(!initial.empty())options.initial_pair=gbcllr::read_file(initial);
     std::vector<uint8_t> pads;
     if(!inputs.empty()) {
-        std::ifstream file(inputs);if(!file)throw std::runtime_error("cannot read network input profile");
-        std::string line;
-        while(std::getline(file,line)) {
-            std::istringstream in(line);std::string op;if(!(in>>op)||op.starts_with('#'))continue;
-            uint64_t count=0;unsigned left=0,right=0;std::string extra;
-            if(op!="frames"||!(in>>count>>left>>right)||in>>extra||left>255||right>255||count>1000000-pads.size())
-                throw std::runtime_error("network profiles accept bounded frames COUNT LEFT_MASK RIGHT_MASK only");
-            pads.insert(pads.end(),size_t(count),uint8_t(options.local_slot?right:left));
-        }
+        pads=gbcllr::read_net_input_profile(inputs,options.local_slot);
         if(!frames_set)frames=uint32_t(pads.size()+options.delay);
     }
     options.sample=[&,delay=options.delay](uint32_t t) {return t>=delay&&uint64_t(t-delay)<pads.size()?pads[t-delay]:uint8_t(0);};
@@ -110,10 +103,12 @@ int main(int argc,char** argv) {try {
         for(auto pixel:last_view){image.push_back(uint8_t(pixel>>16));image.push_back(uint8_t(pixel>>8));image.push_back(uint8_t(pixel));}
         gbcllr::write_file_atomic(captures/"local-view.ppm",image);
     }
-    auto s=net.stats();auto final_hash=gbcllr::sha256(state);auto finished=Clock::now();
+    auto s=net.stats();auto cable=net.pair().execution_stats();auto final_hash=gbcllr::sha256(state);auto finished=Clock::now();
     std::cout<<"{\"tick\":"<<s.tick<<",\"confirmed\":"<<s.confirmed<<",\"episodes\":"<<s.episodes
         <<",\"predicted\":"<<s.predicted<<",\"replayed\":"<<s.replayed<<",\"profile\":"<<s.profile<<",\"transcript\":"<<s.transcript
         <<",\"module_profile\":"<<s.module_profile
+        <<",\"active_horizons\":"<<cable.active_horizons<<",\"byte_operations\":"<<cable.byte_operations
+        <<",\"native_exchange_allowed\":"<<cable.native_exchange_allowed<<",\"uncoalesced_yields\":"<<cable.uncoalesced_yields
         <<",\"continuation\":\""<<net.pair().continuation_backend()<<"\",\"pair_sha256\":\""<<final_hash<<"\",\"seconds\":"
         <<std::chrono::duration<double>(finished-start).count()
         <<",\"steady_frames\":"<<last_frame-first_frame
