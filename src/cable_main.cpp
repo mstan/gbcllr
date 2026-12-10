@@ -56,6 +56,8 @@ int main(int argc,char** argv) {try {
              <<",\"idle_yields_elided\":"<<execution.idle_yields_elided
              <<",\"wire_peer_bits\":"<<execution.wire_peer_bits<<",\"native_exchanges\":"<<execution.native_exchanges
              <<",\"exchange_handoffs_elided\":"<<execution.exchange_handoffs_elided
+             <<",\"active_horizons\":"<<execution.active_horizons<<",\"byte_operations\":"<<execution.byte_operations
+             <<",\"native_exchange_allowed\":"<<execution.native_exchange_allowed<<",\"uncoalesced_yields\":"<<execution.uncoalesced_yields
              <<",\"ticks\":"<<pair.ticks()<<",\"pair_sha256\":\""<<gbcllr::sha256(pair.snapshot())<<"\",\"seconds\":"
              <<std::chrono::duration<double>(std::chrono::steady_clock::now()-started).count()<<",\"consoles\":[";
     for(unsigned i=0;i<2;++i) {

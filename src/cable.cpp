@@ -6,6 +6,10 @@
 #include <limits>
 #include <stdexcept>
 #include <utility>
+#if GBCLLR_HEADROOM_COUNTERS
+#include <chrono>
+#include <sstream>
+#endif
 
 namespace gbcllr {
 namespace {
@@ -21,6 +25,38 @@ uint64_t get(std::span<const uint8_t>& in) {
     in=in.subspan(8);return n;
 }
 }
+struct CablePair::HostCosts {
+#if GBCLLR_HEADROOM_COUNTERS
+    using Clock=std::chrono::steady_clock;
+    struct Row {
+        uint64_t sequence=0,end_tick=0,frame_ns=0,edge_resolve_ns=0,edge_resume_ns=0;
+        uint64_t edge_host_ns=0,edge_transition_ns=0,edge_cpu_ns=0,edge_transitions=0;
+        uint64_t continuation_yields=0,edge_resolutions=0,edge_resumes=0;
+        uint32_t logical_frame=UINT32_MAX;
+        uint8_t left_buttons=0,right_buttons=0;
+        bool replayed=false,presented=false;
+    } current;
+    static constexpr size_t capacity=16384;
+    std::vector<Row> rows;
+    uint64_t frames=0;
+    bool active=false;
+    uint32_t logical_frame=UINT32_MAX;
+    bool replayed=false,presented=false;
+    HostCosts(){rows.reserve(capacity);}
+    struct Span {
+        uint64_t* out=nullptr;
+        Clock::time_point start{};
+        Span(HostCosts* costs,int kind) {
+            if(!costs||!costs->active||kind<0)return;
+            auto& row=costs->current;
+            if(kind==0){++row.edge_resolutions;out=&row.edge_resolve_ns;}
+            else {++row.edge_resumes;out=&row.edge_resume_ns;}
+            start=Clock::now();
+        }
+        ~Span(){if(out)*out+=uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now()-start).count());}
+    };
+#endif
+};
 struct CablePair::Impl {
     enum class Phase {cycle,boundary,timers,edge,received};
     enum class EventKind:uint64_t {buttons,external_bit,internal_bit,external_rise};
@@ -36,6 +72,52 @@ struct CablePair::Impl {
         unsigned advance_depth=0;
         Phase phase=Phase::boundary;
         bool active=false,output=true,input=true;
+#if GBCLLR_HEADROOM_COUNTERS
+        // Measure the existing wire roundtrip without charging guest CPU work:
+        // scheduler work, the two continuation transitions, and the wire
+        // callback's own prologue/epilogue. Resolution is inside scheduler
+        // work. The older broad resume span intentionally includes guest work.
+        HostCosts::Clock::time_point edge_resume_start{},edge_yield_start{},edge_cpu_start{};
+        bool edge_segment=false,edge_resume_pending=false,edge_yield_pending=false;
+        bool executing=false,edge_cpu_active=false;
+        struct WireScope {
+            Endpoint& endpoint;bool active;
+            explicit WireScope(Endpoint& e):endpoint(e),active(e.executing&&e.pair->host_costs&&e.pair->host_costs->active) {
+                if(active){e.edge_cpu_start=HostCosts::Clock::now();e.edge_cpu_active=true;}
+            }
+            ~WireScope(){if(active)endpoint.finish_wire_cpu(HostCosts::Clock::now());}
+        };
+        void finish_wire_cpu(HostCosts::Clock::time_point now) noexcept {
+            if(edge_cpu_active)pair->host_costs->current.edge_cpu_ns+=uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(now-edge_cpu_start).count());
+            edge_cpu_active=false;
+        }
+        void resume_entry() noexcept {
+            if(edge_resume_pending&&pair->host_costs&&pair->host_costs->active) {
+                auto& row=pair->host_costs->current;
+                row.edge_transition_ns+=uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(HostCosts::Clock::now()-edge_resume_start).count());
+                ++row.edge_transitions;
+            }
+            edge_resume_pending=false;
+        }
+#else
+        void resume_entry() noexcept {}
+#endif
+        void suspend() noexcept {
+#if GBCLLR_HEADROOM_COUNTERS
+            edge_yield_pending=pair->host_costs&&pair->host_costs->active&&(edge_segment||phase==Phase::edge);
+            const bool wire_cpu=edge_cpu_active;
+            if(edge_yield_pending||wire_cpu) {
+                auto now=HostCosts::Clock::now();
+                if(edge_yield_pending)edge_yield_start=now;
+                if(wire_cpu)finish_wire_cpu(now);
+            }
+#endif
+            continuation->yield();
+            resume_entry();
+#if GBCLLR_HEADROOM_COUNTERS
+            if(wire_cpu){edge_cpu_start=HostCosts::Clock::now();edge_cpu_active=true;}
+#endif
+        }
         bool rising=false,wire_out=false;
         bool recording=false,replaying=false;
         uint64_t point=0,anchor_tick=0,target_point=0;
@@ -125,7 +207,7 @@ struct CablePair::Impl {
 #endif
                 if(anchor_now&&!e.replaying&&boundary&&e.anchor_tick<e.pair->anchor_min&&tick>=e.pair->anchor_min) {
                     try {e.anchor=e.pair->machines[e.index]->snapshot();e.anchor_tick=tick;e.point=0;e.events.clear();}
-                    catch(...) {e.pair->failed=true;e.continuation->yield();return boundary;}
+                    catch(...) {e.pair->failed=true;e.suspend();return boundary;}
                 }
             }
             bool expose=true;
@@ -156,7 +238,7 @@ struct CablePair::Impl {
                 if(e.point==e.target_point||e.pair->failed) {
                     if(phase!=0&&phase!=1&&phase!=4)e.pair->failed=true;
                     e.tick=tick;e.phase=boundary?Phase::boundary:Phase::cycle;
-                    e.continuation->yield();
+                    e.suspend();
                     return e.pair->stopping&&boundary;
                 }
                 return false;
@@ -218,7 +300,7 @@ struct CablePair::Impl {
             e.tick=tick;e.phase=phase==2?Phase::timers:boundary?Phase::boundary:Phase::cycle;
             if(e.pair->schedule==CableSchedule::cycle_continuations)
                 e.pair->machines[e.index]->cooperative_state(true,boundary,local_tick);
-            e.continuation->yield();
+            e.suspend();
 #if GBCLLR_CABLE_ACTIVE_HORIZONS
             e.serial_resumed();
             // Pending wire bits must be consumed before making the anchor.
@@ -233,6 +315,9 @@ struct CablePair::Impl {
         }
         static bool exchange(void* p,uint64_t tick,bool output) noexcept {
             auto& e=*static_cast<Endpoint*>(p);
+            #if GBCLLR_HEADROOM_COUNTERS
+            WireScope wire_scope(e);
+            #endif
             tick=e.wire_tick(tick);
             if(e.pair->stopping)return true;
             if(e.replaying) {
@@ -258,7 +343,7 @@ struct CablePair::Impl {
                 return input;
             }
             e.tick=tick;e.phase=Phase::edge;e.output=output;e.rising=false;
-            e.continuation->yield();
+            e.suspend();
 #if GBCLLR_CABLE_ACTIVE_HORIZONS
             e.serial_resumed();
 #endif
@@ -266,7 +351,11 @@ struct CablePair::Impl {
             return e.input;
         }
         static void rise(void* p,uint64_t tick,bool output) noexcept {
-            auto& e=*static_cast<Endpoint*>(p);tick=e.wire_tick(tick);
+            auto& e=*static_cast<Endpoint*>(p);
+            #if GBCLLR_HEADROOM_COUNTERS
+            WireScope wire_scope(e);
+            #endif
+            tick=e.wire_tick(tick);
             if(e.pair->stopping)return;
             if(e.replaying){e.wire_out=output;return;}
             auto& pair=*e.pair;
@@ -281,7 +370,7 @@ struct CablePair::Impl {
                 return;
             }
             e.tick=tick;e.phase=Phase::edge;e.output=output;e.rising=true;
-            e.continuation->yield();e.rising=false;
+            e.suspend();e.rising=false;
 #if GBCLLR_CABLE_ACTIVE_HORIZONS
             e.serial_resumed();
 #endif
@@ -296,12 +385,14 @@ struct CablePair::Impl {
     CableSchedule schedule;
     bool native_exchange_allowed=false;
     CableExecutionStats execution{};
-    Impl(std::span<const uint8_t> left,Options lo,std::span<const uint8_t> right,Options ro,CableSchedule mode):
+    HostCosts* host_costs=nullptr;
+    Impl(std::span<const uint8_t> left,Options lo,std::span<const uint8_t> right,Options ro,CableSchedule mode,HostCosts* costs=nullptr):
         roms{std::vector<uint8_t>(left.begin(),left.end()),std::vector<uint8_t>(right.begin(),right.end())},
-        options{std::move(lo),std::move(ro)},schedule(mode) {
+        options{std::move(lo),std::move(ro)},schedule(mode),host_costs(costs) {
 #if GBCLLR_CABLE_BYTE_OPERATIONS
-        native_exchange_allowed=mode==CableSchedule::cycle_continuations&&
-            options[0].mods.empty()&&options[1].mods.empty();
+        // Observation horizons retain CPU/register/IRQ events, including mod
+        // callbacks. A supported mod set does not change scheduler eligibility.
+        native_exchange_allowed=mode==CableSchedule::cycle_continuations;
 #endif
         if(!options[0].mods.empty()||!options[1].mods.empty()) {
             if(!Gen2NativeMods::linked_pair(sha256(left),sha256(right)))
@@ -318,10 +409,11 @@ struct CablePair::Impl {
             auto& e=endpoints[i];e.pair=this;e.index=i;
             e.continuation=std::make_unique<detail::Continuation>([this,i] {
                 auto& current=endpoints[i];
+                current.resume_entry();
                 if(current.replaying&&current.target_point==0) {
                     current.tick=current.anchor_tick;current.phase=Phase::boundary;
                     machines[i]->cooperative_state(true,true,current.tick-current.clock_offset);
-                    current.injected();current.continuation->yield();
+                    current.injected();current.suspend();
                     machines[i]->cooperative_state(false,true,0);
                 }
                 try {machines[i]->run_until(std::numeric_limits<uint64_t>::max());}
@@ -358,6 +450,9 @@ struct CablePair::Impl {
         stopping=false;
     }
     void exchange(uint64_t tick) {
+        #if GBCLLR_HEADROOM_COUNTERS
+        HostCosts::Span cost(host_costs,0);
+        #endif
         // Both CPUs are suspended before any following bus operation. The
         // peer may be in its timer callback too, so preserve both output bits
         // before shifting an external receiver.
@@ -449,14 +544,29 @@ struct CablePair::Impl {
             }
             e.active=true;
         }
+        #if GBCLLR_HEADROOM_COUNTERS
+        const bool clock_active=host_costs&&host_costs->active;
+        bool scheduler_marked=clock_active&&std::any_of(endpoints.begin(),endpoints.end(),[](const Endpoint& e){return e.phase==Phase::edge||e.phase==Phase::received;});
+        HostCosts::Clock::time_point scheduler_start{};
+        if(scheduler_marked)scheduler_start=HostCosts::Clock::now();
+        auto close_scheduler=[&](HostCosts::Clock::time_point now) {
+            if(scheduler_marked)host_costs->current.edge_host_ns+=uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(now-scheduler_start).count());
+            scheduler_marked=false;
+        };
+        #endif
         try {
             for(;;) {
                 if(failed)throw std::runtime_error("invalid cable CPU bus interval");
                 auto& a=endpoints[0];auto& b=endpoints[1];
                 auto complete_interval=[](const Endpoint& e){return e.phase==Phase::cycle||e.phase==Phase::boundary;};
-                if(schedule==CableSchedule::cycle_continuations&&complete_interval(a)&&complete_interval(b)&&
-                   a.tick>=deadline&&b.tick>=deadline)break;
-                if(a.phase==Phase::boundary&&b.phase==Phase::boundary&&a.tick==b.tick&&a.tick>=deadline)break;
+                if((schedule==CableSchedule::cycle_continuations&&complete_interval(a)&&complete_interval(b)&&
+                    a.tick>=deadline&&b.tick>=deadline)||
+                   (a.phase==Phase::boundary&&b.phase==Phase::boundary&&a.tick==b.tick&&a.tick>=deadline)) {
+                    #if GBCLLR_HEADROOM_COUNTERS
+                    if(scheduler_marked)close_scheduler(HostCosts::Clock::now());
+                    #endif
+                    break;
+                }
                 // Never spin indefinitely trying to serialize a suspended CPU
                 // stack. A future continuation format must cover programs
                 // with permanently disjoint instruction-boundary phases.
@@ -474,20 +584,102 @@ struct CablePair::Impl {
                 // An unresolved edge waits for the other endpoint to reach it.
                 if(endpoints[next].phase==Phase::edge)next^=1;
                 ++execution.continuation_yields;
+                #if GBCLLR_HEADROOM_COUNTERS
+                if(host_costs&&host_costs->active)++host_costs->current.continuation_yields;
+                // After exchange(), a resolved edge is Phase::received. The
+                // resume span includes the endpoint's work until its next
+                // yield: a removable-work upper bound, not pure switch cost.
+                HostCosts::Span cost(host_costs,
+                    endpoints[next].phase==Phase::edge||endpoints[next].phase==Phase::received?1:-1);
+                const bool edge_resume=clock_active&&(edge_tick!=std::numeric_limits<uint64_t>::max()||a.phase==Phase::received||b.phase==Phase::received);
+                if(scheduler_marked||edge_resume) {
+                    auto now=HostCosts::Clock::now();close_scheduler(now);
+                    if(edge_resume)endpoints[next].edge_resume_start=now;
+                }
+                endpoints[next].edge_segment=edge_resume;
+                endpoints[next].edge_resume_pending=edge_resume;
+                endpoints[next].edge_yield_pending=false;
+                endpoints[next].executing=clock_active;
+                #endif
                 endpoints[next].continuation->resume();
+                #if GBCLLR_HEADROOM_COUNTERS
+                auto& resumed=endpoints[next];
+                if(clock_active&&resumed.edge_yield_pending) {
+                    auto now=HostCosts::Clock::now();
+                    host_costs->current.edge_transition_ns+=uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(now-resumed.edge_yield_start).count());
+                    ++host_costs->current.edge_transitions;
+                    scheduler_start=now;scheduler_marked=true;
+                } else scheduler_marked=false;
+                resumed.edge_segment=resumed.edge_resume_pending=resumed.edge_yield_pending=false;
+                resumed.executing=false;
+                #endif
             }
             if(schedule==CableSchedule::common_instruction)drain();
         } catch(...) {failed=true;drain();throw;}
     }
 };
 CablePair::CablePair(std::span<const uint8_t> l,Options lo,std::span<const uint8_t> r,Options ro,CableSchedule mode):
-    impl_(std::make_unique<Impl>(l,std::move(lo),r,std::move(ro),mode)) {}
+    host_costs_(
+#if GBCLLR_HEADROOM_COUNTERS
+        std::make_unique<HostCosts>()
+#else
+        nullptr
+#endif
+    ),impl_(std::make_unique<Impl>(l,std::move(lo),r,std::move(ro),mode,host_costs_.get())) {}
 CablePair::~CablePair()=default;
 Machine& CablePair::machine(unsigned i) {return *impl_->machines.at(i);}
 const Machine& CablePair::machine(unsigned i) const {return *impl_->machines.at(i);}
 uint64_t CablePair::ticks() const {return std::max(impl_->endpoints[0].wire_tick(machine(0).stats().cycles),impl_->endpoints[1].wire_tick(machine(1).stats().cycles));}
 const char* CablePair::continuation_backend() const noexcept {return impl_->endpoints[0].continuation->backend();}
-CableExecutionStats CablePair::execution_stats() const noexcept {return impl_->execution;}
+CableExecutionStats CablePair::execution_stats() const noexcept {
+    auto stats=impl_->execution;
+    #if GBCLLR_CABLE_ACTIVE_HORIZONS
+    stats.active_horizons=impl_->schedule==CableSchedule::cycle_continuations;
+    #endif
+    #if GBCLLR_CABLE_BYTE_OPERATIONS
+    stats.byte_operations=impl_->schedule==CableSchedule::cycle_continuations;
+    #endif
+    stats.native_exchange_allowed=impl_->native_exchange_allowed;
+    if(!stats.active_horizons)stats.uncoalesced_yields=stats.continuation_yields;
+    return stats;
+}
+void CablePair::headroom_frame_context(uint32_t frame,bool replayed,bool presented) noexcept {
+#if GBCLLR_HEADROOM_COUNTERS
+    host_costs_->logical_frame=frame;host_costs_->replayed=replayed;host_costs_->presented=presented;
+#else
+    (void)frame;(void)replayed;(void)presented;
+#endif
+}
+std::string CablePair::headroom_costs(uint64_t start,unsigned limit) const {
+#if GBCLLR_HEADROOM_COUNTERS
+    const auto& costs=*host_costs_;
+    limit=std::min(limit,256u);start=std::min<uint64_t>(start,costs.rows.size());
+    auto end=std::min<uint64_t>(costs.rows.size(),start+limit);
+    std::ostringstream out;out<<"{\"enabled\":true,\"schema\":2,\"capacity\":"<<HostCosts::capacity
+        <<",\"physical_frames\":"<<costs.frames<<",\"retained\":"<<costs.rows.size()
+        <<",\"dropped\":"<<(costs.frames-costs.rows.size())<<",\"next\":"<<end
+        <<",\"period_ns\":"<<(frame_ticks*1000000000ull/8388608u)
+        <<",\"period_basis\":\"140448 wire ticks / 8388608 Hz\",\"edge_resume_is_upper_bound\":true"
+        <<",\"edge_roundtrip_excludes_guest\":true,\"resolve_is_child_of_edge_host\":true,\"rows\":[";
+    for(auto n=start;n<end;++n) {
+        const auto& row=costs.rows[size_t(n)];if(n!=start)out<<',';
+        out<<"{\"sequence\":"<<row.sequence<<",\"logical_frame\":"<<row.logical_frame
+            <<",\"logical_frame_known\":"<<(row.logical_frame!=UINT32_MAX?"true":"false")
+            <<",\"end_tick\":"<<row.end_tick<<",\"replayed\":"<<(row.replayed?"true":"false")
+            <<",\"presented\":"<<(row.presented?"true":"false")
+            <<",\"left_buttons\":"<<unsigned(row.left_buttons)<<",\"right_buttons\":"<<unsigned(row.right_buttons)
+            <<",\"frame_ns\":"<<row.frame_ns<<",\"edge_resolve_ns\":"<<row.edge_resolve_ns
+            <<",\"edge_resume_ns\":"<<row.edge_resume_ns<<",\"continuation_yields\":"<<row.continuation_yields
+            <<",\"edge_host_ns\":"<<row.edge_host_ns<<",\"edge_transition_ns\":"<<row.edge_transition_ns
+            <<",\"edge_cpu_ns\":"<<row.edge_cpu_ns
+            <<",\"edge_roundtrip_ns\":"<<(row.edge_host_ns+row.edge_transition_ns+row.edge_cpu_ns)<<",\"edge_transitions\":"<<row.edge_transitions
+            <<",\"edge_resolutions\":"<<row.edge_resolutions<<",\"edge_resumes\":"<<row.edge_resumes<<'}';
+    }
+    out<<"]}";return out.str();
+#else
+    (void)start;(void)limit;return "{\"enabled\":false,\"schema\":1}";
+#endif
+}
 void CablePair::run_until(uint64_t deadline) {
     // Keep replay history bounded even when a caller requests a long run.
     // Cycle mode always exposes instruction boundaries, so these internal
@@ -502,10 +694,22 @@ void CablePair::run_until(uint64_t deadline) {
     impl_->run(deadline);
 }
 void CablePair::run_frame(uint8_t left,uint8_t right) {
+#if GBCLLR_HEADROOM_COUNTERS
+    auto& cost=*host_costs_;cost.current={};cost.current.sequence=cost.frames;
+    cost.current.logical_frame=cost.logical_frame;cost.current.replayed=cost.replayed;
+    cost.current.presented=cost.presented;cost.current.left_buttons=left;cost.current.right_buttons=right;
+    cost.active=true;auto start=HostCosts::Clock::now();
+    struct Finish {HostCosts& cost;~Finish(){cost.active=false;}} finish{cost};
+#endif
     machine(0).set_buttons(left);machine(1).set_buttons(right);
     if(impl_->frame_deadline<ticks())impl_->frame_deadline=(ticks()/frame_ticks)*frame_ticks;
     impl_->frame_deadline+=frame_ticks;run_until(impl_->frame_deadline);
     machine(0).headroom_frame_end();machine(1).headroom_frame_end();
+#if GBCLLR_HEADROOM_COUNTERS
+    cost.current.frame_ns=uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(HostCosts::Clock::now()-start).count());
+    cost.current.end_tick=ticks();++cost.frames;
+    if(cost.rows.size()<HostCosts::capacity)cost.rows.push_back(cost.current);
+#endif
 }
 std::vector<uint8_t> CablePair::snapshot() const {
     if(impl_->failed)throw std::runtime_error("cannot checkpoint failed cable execution");
@@ -580,7 +784,7 @@ bool CablePair::restore(std::span<const uint8_t> data,std::string& error) {
             expected[1]={payload.begin()+size_t(left),payload.begin()+size_t(left+right)};
             payload=payload.subspan(size_t(left+right));auto stop=get(payload);
             auto bound=get(payload);if(bound>1)throw std::runtime_error("invalid cable clock mapping");
-            auto staged=std::make_unique<Impl>(impl_->roms[0],impl_->options[0],impl_->roms[1],impl_->options[1],impl_->schedule);
+            auto staged=std::make_unique<Impl>(impl_->roms[0],impl_->options[0],impl_->roms[1],impl_->options[1],impl_->schedule,host_costs_.get());
             staged->frame_deadline=frame;staged->stop_tick=stop;staged->clocks_bound=bound;
             for(unsigned i=0;i<2;++i) {
                 auto live=get(payload),point=get(payload),tick=get(payload),phase=get(payload);

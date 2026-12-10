@@ -168,7 +168,7 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
     const bool cooperative=solo&&c.package&&c.coop_enabled&&(c.package->feature.plugin=="gbcllr.xtreme2.coop"||c.package->feature.plugin=="gbcllr.xtreme2.adaptive-view");
     std::unique_ptr<SDL_GameController,decltype(&SDL_GameControllerClose)> partner_pad(cooperative?selected_pad(c,true,pad.get()):nullptr,SDL_GameControllerClose);
     uint32_t tick=0;bool running=true,paused=false,suppress_inputs=true,return_to_launcher=false,closing=false;
-    DesktopReview review(solo!=nullptr);
+    DesktopReview review(solo!=nullptr,linked?linked->options.machine_slots[linked->options.local_slot]:0,!network_coop);
     uint8_t local_buttons=0,local_virtual=0;std::array<bool,7> pad_shortcuts{};
     bool turbo_active=false;unsigned turbo_audio_phase=0;
     auto play_audio=[&](std::span<const int16_t> samples) {
@@ -195,7 +195,8 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
     if(linked) {
         auto options=linked->options;auto observe=options.present;auto observe_view=options.present_view;
         auto log=options.log;options.log=[&,log](const std::string& text){diagnostics.log(text);if(log)log(text);};
-        options.sample=[&](uint32_t){return local_buttons;};
+        const auto input_delay=options.delay;
+        options.sample=[&,input_delay](uint32_t wire){return review.input(wire,input_delay,local_buttons);};
         if(network_coop)options.sample_logical=[&](uint32_t){return gbcllr::LogicalInput{local_buttons,local_virtual};};
         options.present=[&,observe](uint32_t frame,const gbcllr::Machine& machine,std::span<const int16_t> samples) {
             tick=frame+1;play_audio(samples);
@@ -207,6 +208,10 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
         };
         options.presentation_reset=[&]{if(audio)SDL_ClearQueuedAudio(audio);};
         net=std::make_unique<gbcllr::NetSession>(linked->images,linked->machines,std::move(options));
+        // The same existing finite EOF/hold used by the connected harness.
+        // It is selected only by a private review input profile; ordinary
+        // local/remote input sampling and all player defaults are unchanged.
+        if(review.input_frames())net->hold_at(review.input_frames()+input_delay);
         if(network_coop)net->frame_observer(diagnostics.observer());
     }
     struct CloseNetDiagnostics {
@@ -548,7 +553,12 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
             if(closing)local_buttons=local_virtual=0;
             try {
                 if(!net->ready()&&closing)running=false;
-                else {net->poll();if(net->drained())running=false;}
+                else {
+                    net->poll();if(net->drained())running=false;
+#if GBCLLR_DEVELOPMENT || GBCLLR_DESKTOP_REVIEW
+                    review.input_complete=review.input_frames()&&net->settled();
+#endif
+                }
             }catch(const std::exception& error){c.link_error=error.what();notice(error.what());std::cerr<<error.what()<<'\n';running=false;}
         } else
 #endif
@@ -633,7 +643,8 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
             if(review.wants_play&&paused)toggle_menu();
         }
 #ifdef GBCLLR_NETPLAY
-        if(net&&review.active())review.poll_connected(tick,running,capture_review,[&]{return net->diagnostics();});
+        if(net&&review.active())review.poll_connected(tick,running,capture_review,[&]{return net->diagnostics();},
+            [&](uint64_t start,unsigned limit){return !network_coop&&net->ready()?net->pair().headroom_costs(start,limit):std::string("{\"enabled\":false,\"reason\":\"no active cable pair\"}");});
 #endif
         SDL_RenderPresent(renderer.get());
         const gbcllr::Machine* observed=solo;

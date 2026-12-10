@@ -12,12 +12,15 @@
 
 #if GBCLLR_DEVELOPMENT || GBCLLR_DESKTOP_REVIEW
 #include <diagnostics_server.h>
+#include <gbcllr/net_input_profile.hpp>
 class DesktopReview {
     std::filesystem::path root;
     uint64_t serial=0;
     uint32_t next_poll=0;
     std::unique_ptr<DiagServer,decltype(&diag_server_destroy)> server{nullptr,diag_server_destroy};
     std::string pending;
+    std::vector<uint8_t> input_buttons;
+    std::string input_identity;
     static std::string quoted(std::string_view value) {
         std::string out="\"";
         for(unsigned char ch:value) {
@@ -42,11 +45,12 @@ public:
     const char* renderer_name=nullptr;
     uint64_t lcd_gpu_draws=0,lcd_upload_bytes=0;
     bool hold=false,wants_play=false;
+    bool input_complete=false;
     uint8_t held_buttons=0;
     std::array<uint8_t,SDL_NUM_SCANCODES> held_keys{};
     bool key_down(int code)const{return code>0&&code<int(held_keys.size())&&held_keys[code];}
     bool active()const{return !root.empty();}
-    explicit DesktopReview(bool single) {
+    explicit DesktopReview(bool single,unsigned input_console=0,bool cable=true) {
         const char* value=std::getenv("GBCLLR_REVIEW_DIR");
         if(value&&*value){
             root=value;std::filesystem::create_directories(root);hold=single;
@@ -58,7 +62,20 @@ public:
             },this);
             auto endpoint=std::string("{\"host\":\"127.0.0.1\",\"port\":")+std::to_string(diag_server_port(server.get()))+"}\n";
             gbcllr::write_file_atomic(root/"endpoint.json",{reinterpret_cast<const uint8_t*>(endpoint.data()),endpoint.size()});
+            if(auto path=std::getenv("GBCLLR_REVIEW_INPUTS");path&&*path) {
+                if(single||!cable)throw std::runtime_error("Finite connected input profiles require a cable review session");
+                auto bytes=gbcllr::read_file(path);
+                std::istringstream profile(std::string(bytes.begin(),bytes.end()));
+                input_buttons=gbcllr::parse_net_input_profile(profile,input_console);
+                if(input_buttons.empty())throw std::runtime_error("A finite review input profile must contain frames");
+                input_identity=gbcllr::sha256(bytes);
+            }
         }
+    }
+    uint32_t input_frames() const noexcept{return uint32_t(input_buttons.size());}
+    uint8_t input(uint32_t wire,uint32_t delay,uint8_t fallback) const noexcept {
+        if(input_buttons.empty())return fallback;
+        return wire>=delay&&uint64_t(wire-delay)<input_buttons.size()?input_buttons[wire-delay]:uint8_t(0);
     }
     template<class Capture,class Reset,class Resize> bool poll(gbcllr::Machine& machine,uint32_t& tick,
         bool& running,bool menu,Capture capture,Reset reset,Resize resize) {
@@ -120,32 +137,40 @@ public:
     }
     // Connected review controls never mutate a machine, rollback checkpoint or
     // negotiated timeline. They act on this desktop's local input/output only.
-    template<class Capture,class Status> void poll_connected(uint32_t tick,bool& running,
-        Capture capture,Status network_status) {
+    template<class Capture,class Status,class Costs> void poll_connected(uint32_t tick,bool& running,
+        Capture capture,Status network_status,Costs cable_costs) {
         if(root.empty()||!SDL_TICKS_PASSED(SDL_GetTicks(),next_poll))return;
         next_poll=SDL_GetTicks()+50;diag_server_poll(server.get());
         auto line=std::exchange(pending,{});if(line.size()>8192)return;
         std::istringstream input(line);uint64_t id=0;std::string op;
         if(!(input>>id>>op)||id!=serial+1)return;
         serial=id;std::string error;
+        bool cost_query=false;uint64_t cost_start=0;unsigned cost_limit=256;
         try {
             if(op=="state"||op=="status"){}
             else if(op=="buttons") {
+                if(!input_buttons.empty())throw std::runtime_error("The finite input profile owns this review's local buttons");
                 unsigned buttons=0;
                 if(!(input>>buttons)||buttons>255)throw std::runtime_error("Invalid local review buttons");
                 held_buttons=uint8_t(buttons);
+            } else if(op=="cable-costs") {
+                if(input>>cost_start){if(!(input>>cost_limit))cost_limit=256;}
+                cost_query=true;
             } else if(op=="screenshot") {
                 std::string path;
                 if(!(input>>std::quoted(path))||path.empty())throw std::runtime_error("Missing review file");
                 capture(std::filesystem::path(path));
             } else if(op=="quit"){held_buttons=0;running=false;}
-            else throw std::runtime_error("Connected review supports status, buttons, screenshot and quit; pause and state save/load are unavailable.");
+            else throw std::runtime_error("Connected review supports status, buttons, cable-costs, screenshot and quit; pause and state save/load are unavailable.");
         }catch(const std::exception& failure){error=failure.what();}
         std::ostringstream text;
         text<<"{\"id\":"<<serial<<",\"ok\":"<<(error.empty()?"true":"false")
             <<",\"paused\":false,\"connected\":true,\"frame\":"<<tick
-            <<",\"capabilities\":[\"status\",\"buttons\",\"screenshot\",\"quit\"]"
-            <<",\"network_status\":"<<quoted(network_status());
+            <<",\"capabilities\":[\"status\",\"buttons\",\"cable-costs\",\"screenshot\",\"quit\"]"
+            <<",\"network_status\":"<<quoted(network_status())
+            <<",\"input_profile_frames\":"<<input_buttons.size()<<",\"input_profile_sha256\":"<<quoted(input_identity)
+            <<",\"input_complete\":"<<(input_complete?"true":"false");
+        if(cost_query&&error.empty())text<<",\"cable_costs\":"<<cable_costs(cost_start,cost_limit);
         if(!error.empty())text<<",\"error\":"<<quoted(error);
         text<<'}';auto bytes=text.str();diag_server_reply(server.get(),bytes.c_str());
     }
@@ -156,12 +181,15 @@ public:
     const char* renderer_name=nullptr;
     uint64_t lcd_gpu_draws=0,lcd_upload_bytes=0;
     bool hold=false,wants_play=false;
+    bool input_complete=false;
     uint8_t held_buttons=0;
     bool key_down(int)const{return false;}
-    explicit DesktopReview(bool) {}
+    explicit DesktopReview(bool,unsigned=0,bool=true) {}
+    uint32_t input_frames()const noexcept{return 0;}
+    uint8_t input(uint32_t,uint32_t,uint8_t fallback)const noexcept{return fallback;}
     bool active()const{return false;}
     template<class Capture,class Reset,class Resize> bool poll(gbcllr::Machine&,uint32_t&,
         bool&,bool,Capture,Reset,Resize){return false;}
-    template<class Capture,class Status> void poll_connected(uint32_t,bool&,Capture,Status){}
+    template<class Capture,class Status,class Costs> void poll_connected(uint32_t,bool&,Capture,Status,Costs){}
 };
 #endif

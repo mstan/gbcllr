@@ -61,7 +61,9 @@ static bool commands(Machine* single,CablePair* pair,const std::filesystem::path
                 }
             } else if(operation=="headroom-costs") {
                 std::cout<<m.headroom_costs()<<'\n';
-                if(pair){auto c=pair->execution_stats();std::cout<<"{\"continuation_yields\":"<<c.continuation_yields<<",\"idle_yields_elided\":"<<c.idle_yields_elided<<"}\n";}
+                if(pair){auto c=pair->execution_stats();std::cout<<"{\"continuation_yields\":"<<c.continuation_yields<<",\"idle_yields_elided\":"<<c.idle_yields_elided
+                    <<",\"active_horizons\":"<<c.active_horizons<<",\"byte_operations\":"<<c.byte_operations
+                    <<",\"native_exchange_allowed\":"<<c.native_exchange_allowed<<",\"uncoalesced_yields\":"<<c.uncoalesced_yields<<"}\n";}
             } else if(operation=="headroom-report") {
                 m.headroom_report(file().string());
             } else if(operation=="audio-costs") {
