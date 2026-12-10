@@ -61,6 +61,10 @@ def cartridge_inputs(data, bindings):
 
 
 def build(args):
+    purpose = getattr(args, 'purpose', None) or (
+        'developer' if args.quality == 'quick' or getattr(args, 'review', False) else 'player')
+    if getattr(args, 'review', False) and purpose != 'developer':
+        raise ValueError('Private review requires developer purpose')
     if getattr(args, 'review_costs', False) and (
             args.quality != 'optimized' or not getattr(args, 'review', False)):
         raise ValueError('Host cost collection requires an optimized private review build')
@@ -69,7 +73,7 @@ def build(args):
     actual = git(ENGINE, 'rev-parse', 'HEAD')
     if data.get('engine_revision') != actual and not args.allow_different_engine:
         raise ValueError('The title engine pin differs from this engine checkout')
-    if args.quality == 'optimized' and not getattr(args, 'review', False):
+    if args.quality == 'optimized' and purpose == 'player':
         if args.allow_different_engine:
             raise ValueError('Release builds use the exact committed engine pin')
         on_default(manifest.parent)
@@ -86,7 +90,9 @@ def build(args):
             '-DBUILD_TESTING=OFF', '-DGBCLLR_SDL=ON', '-DGBCLLR_RECOMP_UI=ON',
             '-DGBCLLR_TITLE_MANIFEST=' + str(manifest),
             '-DGBCLLR_BUILD_QUALITY=' + args.quality,
-            '-DGBCLLR_DESKTOP_REVIEW=' + ('ON' if getattr(args, 'review', False) else 'OFF'),
+            '-DGBCLLR_BUILD_PURPOSE=' + purpose,
+            '-DGBCLLR_STANDARD_REVIEW=' + ('ON' if purpose == 'developer' else 'OFF'),
+            '-DGBCLLR_DESKTOP_REVIEW=' + ('ON' if purpose == 'developer' else 'OFF'),
             '-DGBCLLR_REVIEW_COSTS=' + ('ON' if getattr(args, 'review_costs', False) else 'OFF'),
             '-DGBCLLR_EXECUTION_MODE=' + args.execution,
             '-DGBCLLR_ROM=' + str(inputs[data['default']]),
@@ -108,7 +114,7 @@ def build(args):
                  '-DCMAKE_CXX_COMPILER=' + executable('g++', 'g++.exe')]
     run(argv)
     run([cmake, '--build', build_dir, '--target', 'gbcllr-run', '--parallel', str(args.jobs)])
-    record = dict(title=data['id'], quality=args.quality,
+    record = dict(title=data['id'], quality=args.quality, purpose=purpose,
                   review_costs=getattr(args, 'review_costs', False),
                   execution=args.execution, engine=actual,
                   engine_dirty=bool(git(ENGINE, 'status', '--porcelain', '--untracked-files=normal')),
@@ -124,6 +130,7 @@ def arguments(parser):
     parser.add_argument('--rom', action='append', default=[], metavar='KEY=PATH')
     parser.add_argument('--build-dir', type=Path, required=True)
     parser.add_argument('--quality', choices=['quick', 'optimized'], default='quick')
+    parser.add_argument('--purpose', choices=['player', 'developer'], help='Developer controls are separate from optimized/quick quality')
     parser.add_argument('--review-costs', action='store_true', help='Bounded host costs; requires optimized --review packaging')
     parser.add_argument('--cmake-definition', action='append', default=[], help='Private cable cost comparisons: GBCLLR_CABLE_ACTIVE_HORIZONS=ON|OFF or GBCLLR_CABLE_BYTE_OPERATIONS=ON|OFF')
     parser.add_argument('--execution', choices=['HLE', 'LLE', 'QA_STOP_ON_MISS'], default='HLE')

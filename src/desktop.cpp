@@ -11,6 +11,7 @@
 #endif
 #include <SDL.h>
 #include "desktop_review.hpp"
+#include "standard_review.hpp"
 #include <gbcllr/rewind.hpp>
 #include <algorithm>
 #include <cstdlib>
@@ -169,6 +170,9 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
     std::unique_ptr<SDL_GameController,decltype(&SDL_GameControllerClose)> partner_pad(cooperative?selected_pad(c,true,pad.get()):nullptr,SDL_GameControllerClose);
     uint32_t tick=0;bool running=true,paused=false,suppress_inputs=true,return_to_launcher=false,closing=false;
     DesktopReview review(solo!=nullptr,linked?linked->options.machine_slots[linked->options.local_slot]:0,!network_coop);
+#if GBCLLR_STANDARD_REVIEW
+    StandardReview standard_review(solo,review.hold,review.wants_play,review.held_buttons,review.held_keys);
+#endif
     uint8_t local_buttons=0,local_virtual=0;std::array<bool,7> pad_shortcuts{};
     bool turbo_active=false;unsigned turbo_audio_phase=0;
     auto play_audio=[&](std::span<const int16_t> samples) {
@@ -637,8 +641,18 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
             auto surface=std::unique_ptr<SDL_Surface,decltype(&SDL_FreeSurface)>(SDL_CreateRGBSurfaceWithFormat(0,w,h,32,SDL_PIXELFORMAT_ARGB8888),SDL_FreeSurface);
             if(!surface||SDL_RenderReadPixels(renderer.get(),nullptr,SDL_PIXELFORMAT_ARGB8888,surface->pixels,surface->pitch)||SDL_SaveBMP(surface.get(),path.string().c_str()))throw std::runtime_error(SDL_GetError());
         };
-        if(solo&&review.poll(*solo,tick,running,paused,capture_review,
-            [&]{ring->clear();snapshot();},[&](unsigned w,unsigned h){SDL_SetWindowSize(window.get(),int(w),int(h));})) {
+        bool review_changed=solo&&review.poll(*solo,tick,running,paused,capture_review,
+            [&]{ring->clear();snapshot();},[&](unsigned w,unsigned h){SDL_SetWindowSize(window.get(),int(w),int(h));});
+#if GBCLLR_STANDARD_REVIEW
+        auto capture_standard=[&](const char *path) {
+            int w=0,h=0;SDL_GetRendererOutputSize(renderer.get(),&w,&h);
+            auto surface=std::unique_ptr<SDL_Surface,decltype(&SDL_FreeSurface)>(SDL_CreateRGBSurfaceWithFormat(0,w,h,32,SDL_PIXELFORMAT_RGBA32),SDL_FreeSurface);
+            if(!surface||SDL_RenderReadPixels(renderer.get(),nullptr,SDL_PIXELFORMAT_RGBA32,surface->pixels,surface->pitch))throw std::runtime_error(SDL_GetError());
+            char error[1024];if(!recomp_review_write_png_rgba(path,w,h,static_cast<const unsigned char *>(surface->pixels),surface->pitch,error,sizeof error))throw std::runtime_error(error);
+        };
+        review_changed=standard_review.poll(tick,running,paused,capture_standard,[&]{ring->clear();snapshot();})||review_changed;
+#endif
+        if(review_changed) {
             suppress_inputs=true;local_buttons=0;if(audio)SDL_ClearQueuedAudio(audio);
             if(review.wants_play&&paused)toggle_menu();
         }

@@ -87,6 +87,8 @@ def package(args):
         raise ValueError('Player packages use the HLE build selection')
     if args.quality != 'optimized':
         raise ValueError('Player and review packages require the optimized build setting')
+    if not args.review and getattr(args, 'purpose', None) == 'developer':
+        raise ValueError('Developer packages must use --review; player packages exclude review controls')
     build_dir, data, inputs, record = title.build(args)
     cache = dict(re.findall(r'^([^/#:\n]+):[^=\n]+=(.*)$', (build_dir / 'CMakeCache.txt').read_text(), re.MULTILINE))
     if cache.get('CMAKE_BUILD_TYPE') != 'Release':
