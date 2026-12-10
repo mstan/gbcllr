@@ -32,7 +32,7 @@ public:
         }
         hold=true;
         RecompReviewConfig c{};c.engine="gbcllr";c.build_json="{\"purpose\":\"developer\",\"source\":\"" GBCLLR_REVIEW_BUILD "\"}";
-        c.prepare="in_process";c.restart="reprepare";c.user=this;
+        c.prepare="in_process";c.restart="relaunch_owner_play";c.user=this;
         c.status=[](void *u,RecompReviewStatus *s) {
             auto &v=*static_cast<StandardReview *>(u);s->frame=v.frame?*v.frame:0;s->scene=v.scene.c_str();
             s->paused=v.hold||v.menu;s->scripted_input=false;

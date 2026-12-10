@@ -18,6 +18,8 @@ Single-console review supports in-process prepare with an optional `state`
 path in the case's prepare object, pause/resume, presented PNG capture and quit.
 State restoration uses the machine's existing input/build guards. Missing state
 is reported as cold_start; failed restore remains paused and reports failed.
+Restart relaunches through normal launcher Play, so a case without a checkpoint
+actually returns to a cold start rather than merely pausing its current scene.
 Resume releases script overrides before live input. Closing the panel does not
 close the game. Linked sessions remain manual in protocol v1: no remote pause,
 paired-state claim or second peer is inferred from a single endpoint.
