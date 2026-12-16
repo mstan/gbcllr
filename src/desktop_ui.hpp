@@ -19,6 +19,7 @@ struct DesktopSaveLookup {
 struct DesktopConfig {
     int scale=4,fullscreen=0,volume=100,source=1,deadzone=15,state_slot=1;
     bool audio=true,linear=false,skip_launcher=false,shortcuts=true;
+    bool integer_scale=false; // Whole-pixel presentation multiples; off keeps aspect fit.
     bool diagnostics=true; // Also defaults on for profiles predating this key.
     bool color=false;
     bool sgb_requested=false,sgb_current=false,sgb_supported=false,sgb_cli_consumed=false;

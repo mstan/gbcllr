@@ -24,6 +24,13 @@ Exact identities and imported paths are in `donors.lock.json`.
   UTF-8 byte-view correction needed by C++20 consumers, native-mod option
   controls, and Game Boy player-role and virtual-binding capabilities. These
   capabilities are on recomp-ui's default-branch history.
+- recomp-input-core, recomp-audio-core and recomp-presentation-core, pinned
+  Git submodules under `external/shared-cores`, under their MIT `LICENSE`
+  files with the donor notices each retains (`licenses/` or `LICENSES/`).
+  The desktop host uses them for controller selection, remapping and input
+  policy; host audio clock bridging and resampling; and presentation
+  geometry, frame pacing, SDL2 texture upload/copy and PNG capture. Game Boy
+  joypad translation, APU synthesis, palettes and LCD effects stay in gbcllr.
 - Xtreme 2's native adapter and map reader adapt Matthew Stanley's authored
   `mmx2_adaptive.c` and `mmx2_map.h` from `mstan/MegamanXtreme2Recompiled`
   revision `e4649e231cc239a0f220f8afe0ae996916e0c6cf` into per-machine C++

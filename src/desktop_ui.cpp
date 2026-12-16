@@ -175,6 +175,7 @@ void DesktopConfig::load() {
             else if(key=="turbo_alternate_pad"){turbo_alternate_pad=std::max(0,n);turbo_saved=true;}
             else if(key=="audio")audio=n!=0;
             else if(key=="linear")linear=n!=0;
+            else if(key=="integer_scale")integer_scale=n!=0;
             else if(key=="sgb_requested")sgb_requested=n!=0;
             else if(key=="sgb_colors")sgb_colors=n!=0;
             else if(key=="sgb_border")sgb_border=n!=0;
@@ -218,7 +219,7 @@ void DesktopConfig::load() {
 void DesktopConfig::persist() const {
     std::ostringstream out;
     out<<"gbcllr-desktop 1\nscale "<<scale<<"\nfullscreen "<<fullscreen<<"\nvolume "<<volume
-       <<"\nsource "<<source<<"\ndeadzone "<<deadzone<<"\nstate_slot "<<state_slot<<"\naudio "<<audio<<"\nlinear "<<linear
+       <<"\nsource "<<source<<"\ndeadzone "<<deadzone<<"\nstate_slot "<<state_slot<<"\naudio "<<audio<<"\nlinear "<<linear<<"\ninteger_scale "<<integer_scale
        <<"\nskip_launcher "<<skip_launcher<<"\nshortcuts "<<shortcuts<<"\ndiagnostics "<<diagnostics
        <<"\nrom "<<std::quoted(rom)<<"\nboot "<<std::quoted(boot)<<"\ncontroller_guid "<<std::quoted(gamepad_guid)<<'\n';
     out<<"sgb_requested "<<sgb_requested<<"\nsgb_colors "<<sgb_colors<<"\nsgb_border "<<sgb_border<<"\nsgb_boot "<<std::quoted(sgb_boot)<<'\n';
