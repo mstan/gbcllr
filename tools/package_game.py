@@ -51,12 +51,18 @@ ENGINE_LICENCE_FOLDERS = ('third_party/recomp-net', 'third_party/boost-context',
                           'external/shared-cores/recomp-mod-core',
                           'external/shared-cores/recomp-persistence-core',
                           'external/shared-cores/recomp-diagnostics-core',
+                          'external/shared-cores/recomp-input-core',
+                          'external/shared-cores/recomp-audio-core',
+                          'external/shared-cores/recomp-presentation-core',
                           'third_party/recomp-ui/assets/common/fonts',
                           'third_party/recomp-ui/assets/common/img')
 # Donor notices retained by the shared cores: every file is a licence text.
 ENGINE_DONOR_NOTICES = ('external/shared-cores/recomp-mod-core/LICENSES',
                         'external/shared-cores/recomp-persistence-core/LICENSES',
-                        'external/shared-cores/recomp-diagnostics-core/LICENSES')
+                        'external/shared-cores/recomp-diagnostics-core/LICENSES',
+                        'external/shared-cores/recomp-input-core/licenses',
+                        'external/shared-cores/recomp-audio-core/licenses',
+                        'external/shared-cores/recomp-presentation-core/LICENSES')
 
 
 def copy_engine_licences(engine, licenses):

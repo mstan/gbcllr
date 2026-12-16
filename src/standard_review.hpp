@@ -1,6 +1,7 @@
 #pragma once
-// Engine callbacks only. Wire protocol, ownership discovery and PNG encoding
-// live in the pinned diagnostics core, never in a title or private wrapper.
+// Engine callbacks only. Wire protocol and ownership discovery live in the
+// pinned diagnostics core; presented-picture PNG encoding lives in the pinned
+// presentation core. Neither is ever in a title or private wrapper.
 #if GBCLLR_STANDARD_REVIEW
 #include <recomp_diagnostics/review_server.h>
 #include <functional>

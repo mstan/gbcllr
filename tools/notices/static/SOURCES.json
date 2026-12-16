@@ -206,6 +206,17 @@
   "recomp-mod-core": [
    "\\brmod_(?:crc32|sha256)[a-z_]*",
    "N6recomp4mods"
+  ],
+  "recomp-input-core": [
+   "\\bri_(?:create|update|sample|restore|assign|player_device_id)\\b"
+  ],
+  "recomp-audio-core": [
+   "\\brecomp_audio_(?:create|push|pull|reset|stats)\\b",
+   "\\brab_(?:init|push|pull|reset)\\b"
+  ],
+  "recomp-presentation-core": [
+   "\\brp_sdl2_[a-z_]+\\b",
+   "\\brp_png_write_[a-z_]+\\b"
   ]
  },
  "components": {
@@ -512,13 +523,13 @@
     }
    ]
   },
-  "recomp-diagnostics-core-7ffe0fb": {
+  "recomp-diagnostics-core-ae5cbf7": {
    "families": [
     "recomp-diagnostics-core"
    ],
-   "version": "7ffe0fb430004d3e25e84440cc2198543b3842cf",
+   "version": "ae5cbf72b2fde1cd1f018720ce1016c79011a2d9",
    "license": "MIT (with retained vbrecomp MIT notice)",
-   "url": "https://github.com/mstan/recomp-diagnostics-core/tree/7ffe0fb430004d3e25e84440cc2198543b3842cf",
+   "url": "https://github.com/mstan/recomp-diagnostics-core/tree/ae5cbf72b2fde1cd1f018720ce1016c79011a2d9",
    "source": [
     {
      "path": "external/shared-cores/recomp-diagnostics-core/LICENSE",
@@ -529,12 +540,12 @@
     {
      "staged": "licenses/recomp-diagnostics-core-LICENSE",
      "sha256_lf": "676252c9efb0849cc08cdba279318b4d62ae144c19a52a0aa7ab5ca845ae5ddc",
-     "upstream": "https://raw.githubusercontent.com/mstan/recomp-diagnostics-core/7ffe0fb430004d3e25e84440cc2198543b3842cf/LICENSE"
+     "upstream": "https://raw.githubusercontent.com/mstan/recomp-diagnostics-core/ae5cbf72b2fde1cd1f018720ce1016c79011a2d9/LICENSE"
     },
     {
      "staged": "licenses/recomp-diagnostics-core-LICENSES-vbrecomp.txt",
-     "sha256_lf": "e3508817febd45cc1a904c0ff7b63a4fba6d5d908b320e4b4c5116f0f91776ff",
-     "upstream": "https://raw.githubusercontent.com/mstan/recomp-diagnostics-core/7ffe0fb430004d3e25e84440cc2198543b3842cf/LICENSES/vbrecomp.txt"
+     "sha256_lf": "c5b75b692a97c88675ec9b2c85b35dba3677070f7dedc6b33a2f5fa49b6b5c9a",
+     "upstream": "https://raw.githubusercontent.com/mstan/recomp-diagnostics-core/ae5cbf72b2fde1cd1f018720ce1016c79011a2d9/LICENSES/vbrecomp.txt"
     }
    ]
   },
@@ -563,6 +574,124 @@
      "upstream": "https://raw.githubusercontent.com/mstan/recomp-mod-core/7bf874d692243bba04edba9c277bb6b28153a5d8/LICENSES/vbrecomp-MIT.txt"
     }
    ]
+  },
+  "recomp-input-core-f9f02c2": {
+   "families": [
+    "recomp-input-core"
+   ],
+   "version": "f9f02c2a61fe01907f106f2f9429aa02d9aaeacd",
+   "license": "MIT (with retained recomp-ui MIT and segagenesisrecomp donor notices)",
+   "url": "https://github.com/RetroPortingToolKit/recomp-input-core/tree/f9f02c2a61fe01907f106f2f9429aa02d9aaeacd",
+   "source": [
+    {
+     "path": "external/shared-cores/recomp-input-core/LICENSE",
+     "sha256_lf": "676252c9efb0849cc08cdba279318b4d62ae144c19a52a0aa7ab5ca845ae5ddc"
+    }
+   ],
+   "notices": [
+    {
+     "staged": "licenses/recomp-input-core-LICENSE",
+     "sha256_lf": "676252c9efb0849cc08cdba279318b4d62ae144c19a52a0aa7ab5ca845ae5ddc",
+     "upstream": "https://raw.githubusercontent.com/RetroPortingToolKit/recomp-input-core/f9f02c2a61fe01907f106f2f9429aa02d9aaeacd/LICENSE"
+    },
+    {
+     "staged": "licenses/recomp-input-core-LICENSE-SCOPE.md",
+     "sha256_lf": "dd1f3d29e2aa9737910d6be9789cacc2ee12434a99d8f0918e61651aa8fbb086",
+     "upstream": "https://raw.githubusercontent.com/RetroPortingToolKit/recomp-input-core/f9f02c2a61fe01907f106f2f9429aa02d9aaeacd/LICENSE-SCOPE.md"
+    },
+    {
+     "staged": "licenses/recomp-input-core-LICENSES-recomp-ui-MIT",
+     "sha256_lf": "676252c9efb0849cc08cdba279318b4d62ae144c19a52a0aa7ab5ca845ae5ddc",
+     "upstream": "https://raw.githubusercontent.com/RetroPortingToolKit/recomp-input-core/f9f02c2a61fe01907f106f2f9429aa02d9aaeacd/licenses/recomp-ui-MIT"
+    },
+    {
+     "staged": "licenses/recomp-input-core-LICENSES-segagenesisrecomp-LICENSE.md",
+     "sha256_lf": "ffcca38841adb694b6f380647e15f17c446a4d1656fed51a1e2041d064c94cc8",
+     "upstream": "https://raw.githubusercontent.com/RetroPortingToolKit/recomp-input-core/f9f02c2a61fe01907f106f2f9429aa02d9aaeacd/licenses/segagenesisrecomp-LICENSE.md"
+    },
+    {
+     "staged": "licenses/recomp-input-core-LICENSES-segagenesisrecomp-PERMISSIONS.md",
+     "sha256_lf": "5e020119ece8e3bf2e06a3b797ddae18f91c977955b71f6f87cdfc230e129f66",
+     "upstream": "https://raw.githubusercontent.com/RetroPortingToolKit/recomp-input-core/f9f02c2a61fe01907f106f2f9429aa02d9aaeacd/licenses/segagenesisrecomp-PERMISSIONS.md"
+    }
+   ]
+  },
+  "recomp-audio-core-3d8ede8": {
+   "families": [
+    "recomp-audio-core"
+   ],
+   "version": "3d8ede867da24be912cc88a94456a81127941993",
+   "license": "MIT (with retained nesrecomp and segagenesisrecomp donor notices)",
+   "url": "https://github.com/RetroPortingToolKit/recomp-audio-core/tree/3d8ede867da24be912cc88a94456a81127941993",
+   "source": [
+    {
+     "path": "external/shared-cores/recomp-audio-core/LICENSE",
+     "sha256_lf": "676252c9efb0849cc08cdba279318b4d62ae144c19a52a0aa7ab5ca845ae5ddc"
+    }
+   ],
+   "notices": [
+    {
+     "staged": "licenses/recomp-audio-core-LICENSE",
+     "sha256_lf": "676252c9efb0849cc08cdba279318b4d62ae144c19a52a0aa7ab5ca845ae5ddc",
+     "upstream": "https://raw.githubusercontent.com/RetroPortingToolKit/recomp-audio-core/3d8ede867da24be912cc88a94456a81127941993/LICENSE"
+    },
+    {
+     "staged": "licenses/recomp-audio-core-LICENSE-SCOPE.md",
+     "sha256_lf": "bdc5f825ab5a4c9b35484a12809b2c25adf7bc3c7c80d7b76a9a985887bf748d",
+     "upstream": "https://raw.githubusercontent.com/RetroPortingToolKit/recomp-audio-core/3d8ede867da24be912cc88a94456a81127941993/LICENSE-SCOPE.md"
+    },
+    {
+     "staged": "licenses/recomp-audio-core-LICENSES-nesrecomp-LICENSE",
+     "sha256_lf": "ffcca38841adb694b6f380647e15f17c446a4d1656fed51a1e2041d064c94cc8",
+     "upstream": "https://raw.githubusercontent.com/RetroPortingToolKit/recomp-audio-core/3d8ede867da24be912cc88a94456a81127941993/licenses/nesrecomp-LICENSE"
+    },
+    {
+     "staged": "licenses/recomp-audio-core-LICENSES-nesrecomp-PERMISSIONS.md",
+     "sha256_lf": "e00cc1836757b2901a1d8ef1776672bc45e8bf6f725b3ea71b4dc379821f3bb7",
+     "upstream": "https://raw.githubusercontent.com/RetroPortingToolKit/recomp-audio-core/3d8ede867da24be912cc88a94456a81127941993/licenses/nesrecomp-PERMISSIONS.md"
+    },
+    {
+     "staged": "licenses/recomp-audio-core-LICENSES-segagenesisrecomp-LICENSE.md",
+     "sha256_lf": "ffcca38841adb694b6f380647e15f17c446a4d1656fed51a1e2041d064c94cc8",
+     "upstream": "https://raw.githubusercontent.com/RetroPortingToolKit/recomp-audio-core/3d8ede867da24be912cc88a94456a81127941993/licenses/segagenesisrecomp-LICENSE.md"
+    },
+    {
+     "staged": "licenses/recomp-audio-core-LICENSES-segagenesisrecomp-PERMISSIONS.md",
+     "sha256_lf": "5e020119ece8e3bf2e06a3b797ddae18f91c977955b71f6f87cdfc230e129f66",
+     "upstream": "https://raw.githubusercontent.com/RetroPortingToolKit/recomp-audio-core/3d8ede867da24be912cc88a94456a81127941993/licenses/segagenesisrecomp-PERMISSIONS.md"
+    }
+   ]
+  },
+  "recomp-presentation-core-e9c8533": {
+   "families": [
+    "recomp-presentation-core"
+   ],
+   "version": "e9c85335718590903047776b510e4100fdbc140c",
+   "license": "MIT (with retained historical Genesis pacing notice)",
+   "url": "https://github.com/RetroPortingToolKit/recomp-presentation-core/tree/e9c85335718590903047776b510e4100fdbc140c",
+   "source": [
+    {
+     "path": "external/shared-cores/recomp-presentation-core/LICENSE",
+     "sha256_lf": "7ba07432891098b2e195db4da8acfc78ad40d1b9ae02ff66a705263aa2c0628d"
+    }
+   ],
+   "notices": [
+    {
+     "staged": "licenses/recomp-presentation-core-LICENSE",
+     "sha256_lf": "7ba07432891098b2e195db4da8acfc78ad40d1b9ae02ff66a705263aa2c0628d",
+     "upstream": "https://raw.githubusercontent.com/RetroPortingToolKit/recomp-presentation-core/e9c85335718590903047776b510e4100fdbc140c/LICENSE"
+    },
+    {
+     "staged": "licenses/recomp-presentation-core-LICENSE-SCOPE.md",
+     "sha256_lf": "dd119853ce34be5b82dd4a159ef5a1aaf6fa8e5867a7805190f4a5bd0f3b6c0c",
+     "upstream": "https://raw.githubusercontent.com/RetroPortingToolKit/recomp-presentation-core/e9c85335718590903047776b510e4100fdbc140c/LICENSE-SCOPE.md"
+    },
+    {
+     "staged": "licenses/recomp-presentation-core-LICENSES-Genesis.txt",
+     "sha256_lf": "ffcca38841adb694b6f380647e15f17c446a4d1656fed51a1e2041d064c94cc8",
+     "upstream": "https://raw.githubusercontent.com/RetroPortingToolKit/recomp-presentation-core/e9c85335718590903047776b510e4100fdbc140c/LICENSES/Genesis.txt"
+    }
+   ]
   }
  },
  "release_programs": {
@@ -578,8 +707,11 @@
    "boost-context-1.90.0",
    "gbarecomp-renderer-92b26b2",
    "recomp-persistence-core-6d5d4a1",
-   "recomp-diagnostics-core-7ffe0fb",
-   "recomp-mod-core-7bf874d"
+   "recomp-diagnostics-core-ae5cbf7",
+   "recomp-mod-core-7bf874d",
+   "recomp-input-core-f9f02c2",
+   "recomp-audio-core-3d8ede8",
+   "recomp-presentation-core-e9c8533"
   ]
  }
 }

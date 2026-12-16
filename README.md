@@ -8,6 +8,14 @@ build-selected host services, native saves, current-build checkpoints, rewind,
 controller bindings, native enhancement packages and the shared recomp-ui launcher. The Presentation mod provides palettes, Sharp/Smooth/LCD screen effects, optional plain frame borders and a local FPS counter. Borders and FPS default off and remember the player's choice.
 Coverage depends on the selected cartridge and qualified system profile.
 
+The desktop host uses the pinned shared cores for host-side work:
+recomp-input-core for controller selection, bindings and held-input policy;
+recomp-audio-core for audio clock bridging and resampling to the output device;
+and recomp-presentation-core for aspect or integer-scale geometry, frame pacing,
+texture upload and PNG capture. The Game Boy joypad, APU, palettes and LCD
+effects remain engine code. Integer scaling is an in-game Settings option and
+defaults off.
+
 ## Source checkout
 
 ```sh

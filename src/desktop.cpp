@@ -12,12 +12,19 @@
 #include <SDL.h>
 #include "desktop_review.hpp"
 #include "standard_review.hpp"
+#include "desktop_input.hpp"
+#include "desktop_audio.hpp"
+#include <retro_presentation/layout.hpp>
+#include <retro_presentation/pacing.h>
+#include <retro_presentation/png.h>
+#include <retro_presentation/sdl2.h>
 #include <gbcllr/rewind.hpp>
 #include <algorithm>
 #include <cstdlib>
 #include <cstdio>
 #include <cstring>
 #include <exception>
+#include <fstream>
 #include <functional>
 #include <iostream>
 #include <memory>
@@ -46,39 +53,6 @@ void draw_fps(SDL_Renderer* renderer,unsigned value,int width) {
         }
         x+=4*pixel;
     }
-}
-bool pad_binding(SDL_GameController* pad,int code,int deadzone,bool shortcut=false) {
-    if(!pad||!SDL_GameControllerGetAttached(pad)||code<=0)return false;
-    if(code>=1000) {
-        unsigned mask=unsigned(code-1000);
-        if(!mask||(mask>>SDL_CONTROLLER_BUTTON_MAX))return false;
-        for(unsigned b=0;b<SDL_CONTROLLER_BUTTON_MAX;++b)
-            if((mask&(1u<<b))&&!SDL_GameControllerGetButton(pad,SDL_GameControllerButton(b)))return false;
-        return true;
-    }
-    if(shortcut&&!SDL_GameControllerGetButton(pad,SDL_CONTROLLER_BUTTON_BACK))return false;
-    if(code<100)return code-1<SDL_CONTROLLER_BUTTON_MAX&&SDL_GameControllerGetButton(pad,SDL_GameControllerButton(code-1));
-    int axis=(code-100)/2;
-    if(axis>=SDL_CONTROLLER_AXIS_MAX)return false;
-    auto value=SDL_GameControllerGetAxis(pad,SDL_GameControllerAxis(axis));
-    int threshold=std::max(8000,deadzone*32767/100);
-    return (code-100)%2?value>threshold:value<-threshold;
-}
-SDL_GameController* selected_pad(const DesktopConfig& c,bool partner=false,SDL_GameController* reserved=nullptr) {
-    const auto& wanted_guid=partner?c.partner_guid:c.gamepad_guid;
-    auto wanted_instance=partner?c.partner_instance:c.gamepad_instance;
-    if((partner?c.partner_source:c.source)<2)return nullptr;
-    int unique=-1,matches=0;
-    for(int i=0;i<SDL_NumJoysticks();++i)if(SDL_IsGameController(i)) {
-        char guid[64]{};SDL_JoystickGetGUIDString(SDL_JoystickGetDeviceGUID(i),guid,sizeof guid);
-        if(!wanted_guid.empty()&&wanted_guid!=guid)continue;
-        auto instance=uint32_t(SDL_JoystickGetDeviceInstanceID(i))+1;
-        if(reserved&&instance==uint32_t(SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(reserved)))+1)continue;
-        if(wanted_instance&&wanted_instance==instance)return SDL_GameControllerOpen(i);
-        unique=i;++matches;
-    }
-    // The launcher closes SDL; only a unique GUID can safely recover a new ID.
-    return matches==1?SDL_GameControllerOpen(unique):nullptr;
 }
 #ifdef RECOMP_LAUNCHER
 struct MenuCallbacks {
@@ -114,7 +88,7 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
         diagnostic_metadata+="console="+std::to_string(i)+"\n"+gbcllr::diagnostic_machine_metadata(gbcllr::sha256(linked->images[i]),linked->machines[i]);
     }
     diagnostic_metadata+="view="+std::to_string(c.coop_view)+"\nshared_world="+std::to_string(linked?linked->options.coop_shared:c.coop_shared&&c.coop_view==0)+"\n";
-    diagnostic_metadata+="audio="+std::to_string(c.audio)+"\nvolume="+std::to_string(c.volume)+"\npresentation="+std::to_string(c.presentation.enabled)+","+std::to_string(c.presentation.palette)+","+std::to_string(c.presentation.correction)+","+std::to_string(c.presentation.effect)+"\n";
+    diagnostic_metadata+="audio="+std::to_string(c.audio)+"\nvolume="+std::to_string(c.volume)+"\ninteger_scale="+std::to_string(c.integer_scale)+"\npresentation="+std::to_string(c.presentation.enabled)+","+std::to_string(c.presentation.palette)+","+std::to_string(c.presentation.correction)+","+std::to_string(c.presentation.effect)+"\n";
     auto diagnostic_folder=c.profile/"diagnostics";
     if(auto override_path=std::getenv("GBCLLR_DIAGNOSTICS_DIR"))diagnostic_folder=override_path;
     gbcllr::Diagnostics diagnostics(diagnostic_folder,diagnostic_metadata,c.diagnostics);
@@ -156,25 +130,27 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
     SDL_RendererInfo renderer_info{};
     SDL_GetRendererInfo(renderer.get(),&renderer_info);
     diagnostics.log(std::string("Desktop renderer: ")+(renderer_info.name?renderer_info.name:"unknown")+"; LCD provider: "+(c.presentation.enabled&&c.presentation.effect==3?(lcd.available()?"GPU":"CPU"):"idle"));
-    unsigned texture_width=frame_view().width,texture_height=frame_view().height;
-    auto texture=std::unique_ptr<SDL_Texture,decltype(&SDL_DestroyTexture)>(SDL_CreateTexture(renderer.get(),SDL_PIXELFORMAT_ARGB8888,SDL_TEXTUREACCESS_STREAMING,int(texture_width),int(texture_height)),SDL_DestroyTexture);
-    if(!texture)throw std::runtime_error(SDL_GetError());
-    SDL_AudioSpec want{},got{};want.freq=48000;want.format=AUDIO_S16SYS;want.channels=2;want.samples=1024;
-    auto audio=SDL_OpenAudioDevice(nullptr,0,&want,&got,0);
-    if(!audio&&!muted&&c.audio)throw std::runtime_error(SDL_GetError());
-    struct CloseAudio {SDL_AudioDeviceID id;~CloseAudio(){if(id)SDL_CloseAudioDevice(id);}} close{audio};
-    if(audio)SDL_PauseAudioDevice(audio,0);
+    // Upload reuse, texture lifetime and the presentation copy come from the
+    // shared SDL2 presentation backend; the renderer stays borrowed.
+    bool picture_linear=gbcllr::presentation_linear(c.presentation,c.linear);
+    auto picture=std::unique_ptr<RpSdl2,decltype(&rp_sdl2_destroy)>(rp_sdl2_create(renderer.get(),SDL_PIXELFORMAT_ARGB8888,
+        int(frame_view().width),int(frame_view().height),picture_linear?1:0),rp_sdl2_destroy);
+    if(!picture)throw std::runtime_error(SDL_GetError());
+    auto set_picture_linear=[&](bool linear){if(linear!=picture_linear){rp_sdl2_set_linear(picture.get(),linear?1:0);picture_linear=linear;}};
+    DesktopAudio audio;
+    if(!audio.open()&&!muted&&c.audio)throw std::runtime_error(SDL_GetError());
+    if(audio)diagnostics.log("Audio output: "+std::string(SDL_GetCurrentAudioDriver()?SDL_GetCurrentAudioDriver():"unknown")+
+        "; shared bridge "+std::to_string(DesktopAudio::source_rate)+" -> "+std::to_string(audio.device_rate())+" Hz");
     auto ring=std::make_unique<gbcllr::RewindHistory>(300);
-    std::unique_ptr<SDL_GameController,decltype(&SDL_GameControllerClose)> pad(selected_pad(c),SDL_GameControllerClose);
     const bool cooperative=solo&&c.package&&c.coop_enabled&&(c.package->feature.plugin=="gbcllr.xtreme2.coop"||c.package->feature.plugin=="gbcllr.xtreme2.adaptive-view");
-    std::unique_ptr<SDL_GameController,decltype(&SDL_GameControllerClose)> partner_pad(cooperative?selected_pad(c,true,pad.get()):nullptr,SDL_GameControllerClose);
+    DesktopInput input(c,cooperative);
     uint32_t tick=0;bool running=true,paused=false,suppress_inputs=true,return_to_launcher=false,closing=false;
     DesktopReview review(solo!=nullptr,linked?linked->options.machine_slots[linked->options.local_slot]:0,!network_coop);
 #if GBCLLR_STANDARD_REVIEW
     StandardReview standard_review(solo,review.hold,review.wants_play,review.held_buttons,review.held_keys);
 #endif
     uint8_t local_buttons=0,local_virtual=0;std::array<bool,7> pad_shortcuts{};
-    bool turbo_active=false;unsigned turbo_audio_phase=0;
+    bool turbo_active=false,audio_flowing=false;unsigned turbo_audio_phase=0;
     auto play_audio=[&](std::span<const int16_t> samples) {
         if(audio&&!muted&&c.audio&&(c.volume>0||qa)&&!closing) {
             std::vector<int16_t> scaled;
@@ -188,8 +164,8 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
                 samples=scaled;
             }
             if(c.volume<100){if(!turbo_active)scaled.assign(samples.begin(),samples.end());for(auto& v:scaled)v=int16_t(int(v)*c.volume/100);samples=scaled;}
-            if(SDL_QueueAudio(audio,samples.data(),samples.size()*sizeof(int16_t)))throw std::runtime_error(SDL_GetError());
-        } else if(audio)SDL_ClearQueuedAudio(audio);
+            audio.push(samples);audio_flowing=true;
+        } else if(audio_flowing){audio.reset();audio_flowing=false;}
     };
 #ifdef GBCLLR_NETPLAY
     std::unique_ptr<gbcllr::NetSession> net;
@@ -210,7 +186,7 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
             network_width=view.width;network_height=view.height;network_pixels.assign(view.pixels.begin(),view.pixels.end());
             if(observe_view)observe_view(frame,view);
         };
-        options.presentation_reset=[&]{if(audio)SDL_ClearQueuedAudio(audio);};
+        options.presentation_reset=[&]{audio.reset();};
         net=std::make_unique<gbcllr::NetSession>(linked->images,linked->machines,std::move(options));
         // The same existing finite EOF/hold used by the connected harness.
         // It is selected only by a private review input profile; ordinary
@@ -229,7 +205,7 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
     auto display=[&] {
         if(SDL_SetWindowFullscreen(window.get(),c.fullscreen==1?SDL_WINDOW_FULLSCREEN_DESKTOP:c.fullscreen==2?SDL_WINDOW_FULLSCREEN:0))
             throw std::runtime_error(SDL_GetError());
-        if(SDL_SetTextureScaleMode(texture.get(),gbcllr::presentation_linear(c.presentation,c.linear)?SDL_ScaleModeLinear:SDL_ScaleModeNearest))throw std::runtime_error(SDL_GetError());
+        set_picture_linear(gbcllr::presentation_linear(c.presentation,c.linear));
     };
     display();if(solo)snapshot();
 #ifdef RECOMP_LAUNCHER
@@ -282,7 +258,7 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
         try {
             if(load) {
                 std::string error;if(!solo->restore(gbcllr::read_file(state_path()),error))throw std::runtime_error(error);
-                tick=0;ring->clear();snapshot();if(audio)SDL_ClearQueuedAudio(audio);suppress_inputs=true;
+                tick=0;ring->clear();snapshot();audio.reset();suppress_inputs=true;
             } else gbcllr::write_file_atomic(state_path(),solo->snapshot());
             notice(std::string(load?"Loaded":"Saved")+" checkpoint "+std::to_string(slot)+".");
         }catch(const std::exception& e){notice(e.what());}
@@ -304,6 +280,7 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
         else if(k==RECOMP_RUNTIME_UI_KEY_VOLUME)*v=c.volume;
         else if(k==RECOMP_RUNTIME_UI_KEY_AUDIO)*v=c.audio;
         else if(k==RECOMP_RUNTIME_UI_KEY_LINEAR_FILTER)*v=c.linear;
+        else if(k==RECOMP_RUNTIME_UI_KEY_INTEGER_SCALE)*v=c.integer_scale;
         else if(k==RECOMP_RUNTIME_UI_KEY_STATE_SLOT)*v=slot;
         else if(k=="support.recording")*v=c.diagnostics;
         else return 0;return 1;
@@ -322,7 +299,7 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
                 int accepted=key=="enabled"?colors_provider.feature_enable(colors_provider.ctx,desktop_presentation_package,desktop_presentation_feature,v):
                     colors_provider.feature_set_option(colors_provider.ctx,desktop_presentation_package,desktop_presentation_feature,key.c_str(),text.c_str());
                 if(!accepted)return 0;
-                if(SDL_SetTextureScaleMode(texture.get(),gbcllr::presentation_linear(c.presentation,c.linear)?SDL_ScaleModeLinear:SDL_ScaleModeNearest))throw std::runtime_error(SDL_GetError());
+                set_picture_linear(gbcllr::presentation_linear(c.presentation,c.linear));
             }
             else if(k=="mods.oracle.hide-closed-rooms") {
                 if(!c.package)return 0;auto value=std::to_string(v);
@@ -337,10 +314,11 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
             else if(k==RECOMP_RUNTIME_UI_KEY_VOLUME)c.volume=v;
             else if(k==RECOMP_RUNTIME_UI_KEY_AUDIO)c.audio=v!=0;
             else if(k==RECOMP_RUNTIME_UI_KEY_LINEAR_FILTER){c.linear=v!=0;display();}
+            else if(k==RECOMP_RUNTIME_UI_KEY_INTEGER_SCALE)c.integer_scale=v!=0;
             else if(k==RECOMP_RUNTIME_UI_KEY_STATE_SLOT)slot=v;
             else if(k=="support.recording")c.diagnostics=v!=0;
             else return 0;
-            if(audio)SDL_ClearQueuedAudio(audio);c.persist();return 1;
+            audio.reset();c.persist();return 1;
         }catch(const std::exception& e){notice(e.what());return 0;}
     };
     callbacks.action=[&](const RecompRuntimeUiItem* i) {
@@ -372,7 +350,7 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
         if(!solo&&((key.starts_with("linked.")&&!(network_coop&&key=="linked.lobby"))||key==RECOMP_RUNTIME_UI_KEY_SAVE_STATE||key==RECOMP_RUNTIME_UI_KEY_LOAD_STATE||key==RECOMP_RUNTIME_UI_KEY_STATE_SLOT))return 0;
         return key==RECOMP_RUNTIME_UI_KEY_LOAD_STATE?int(std::filesystem::exists(state_path(),error)):1;};
     callbacks.save=[&]{try{c.persist();}catch(const std::exception& e){notice(e.what());}};
-    callbacks.visible=[&](bool open){paused=open;suppress_inputs=true;if(audio)SDL_ClearQueuedAudio(audio);};
+    callbacks.visible=[&](bool open){paused=open;suppress_inputs=true;audio.reset();};
     auto link_text=[&](const std::string& key)->std::string* {
         if(key=="linked.rom")return &c.link_rom;if(key=="linked.boot")return &c.link_boot;
         if(key=="linked.save")return &c.link_save;if(key=="linked.state")return &c.link_state;return nullptr;
@@ -387,7 +365,7 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
     menu.menu.theme=c.color?"gbc":"gb";menu.menu.callbacks={&callbacks,MenuCallbacks::get_value,MenuCallbacks::set_value,MenuCallbacks::run_action,
         MenuCallbacks::is_enabled,MenuCallbacks::persist,MenuCallbacks::visibility,MenuCallbacks::get_text,MenuCallbacks::set_text};
     menu.menu.accept_label=c.source>=2?"A":"Enter";menu.menu.back_label=c.source>=2?"B":"Esc";
-    menu.features=RECOMP_RUNTIME_UI_STANDARD_FULLSCREEN|RECOMP_RUNTIME_UI_STANDARD_WINDOW_SCALE|
+    menu.features=RECOMP_RUNTIME_UI_STANDARD_FULLSCREEN|RECOMP_RUNTIME_UI_STANDARD_WINDOW_SCALE|RECOMP_RUNTIME_UI_STANDARD_INTEGER_SCALE|
         RECOMP_RUNTIME_UI_STANDARD_VOLUME|RECOMP_RUNTIME_UI_STANDARD_AUDIO|
         RECOMP_RUNTIME_UI_STANDARD_RESUME|RECOMP_RUNTIME_UI_STANDARD_SAVE_STATE|RECOMP_RUNTIME_UI_STANDARD_LOAD_STATE|
         RECOMP_RUNTIME_UI_STANDARD_STATE_SLOT|RECOMP_RUNTIME_UI_STANDARD_QUIT;
@@ -434,15 +412,24 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
 #ifdef RECOMP_LAUNCHER
         if(paused)recomp_runtime_ui_close(ui);else recomp_runtime_ui_open(ui);
 #else
-        paused=!paused;suppress_inputs=true;if(audio)SDL_ClearQueuedAudio(audio);
+        paused=!paused;suppress_inputs=true;audio.reset();
 #endif
     };
     gbcllr::PresentationTransform presentation_transform;
     gbcllr::RoomFraming room_framing;
     uint64_t fps_time=SDL_GetTicks64();uint32_t fps_tick=tick;unsigned shown_fps=0;
-    auto border_texture=std::unique_ptr<SDL_Texture,decltype(&SDL_DestroyTexture)>(nullptr,SDL_DestroyTexture);
+    auto border=std::unique_ptr<RpSdl2,decltype(&rp_sdl2_destroy)>(nullptr,rp_sdl2_destroy);
     uint32_t shown_border_revision=UINT32_MAX;const uint32_t* shown_border_pixels=nullptr;
-    double next=double(SDL_GetPerformanceCounter())/SDL_GetPerformanceFrequency();
+    // Host deadlines at the exact DMG/CGB frame ratio (70224 cycles at
+    // 4194304 Hz); turbo selects the multiplied ratio and a fresh cadence.
+    const uint64_t counter_frequency=SDL_GetPerformanceFrequency();
+    RetroFramePacer pacer{};
+    auto select_pacing=[&] {
+        if(!retro_frame_pacer_init_ratio(&pacer,counter_frequency,70224u,4194304u*(turbo_active?DesktopConfig::turbo_multiplier:1u)))
+            throw std::runtime_error("host frame pacing is unavailable for this performance counter");
+    };
+    select_pacing();
+    std::array<uint8_t,SDL_NUM_SCANCODES> held_keys{};
     bool fullscreen_enter=false;
     std::string diagnostic_status=diagnostics.status();
     if(!diagnostics.recording()&&c.diagnostics)notice(diagnostic_status);
@@ -458,10 +445,7 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
 #endif
             if(e.type==SDL_QUIT)running=false;
             if(e.type==SDL_WINDOWEVENT&&e.window.event==SDL_WINDOWEVENT_FOCUS_LOST){suppress_inputs=true;local_buttons=0;}
-            if((e.type==SDL_CONTROLLERDEVICEADDED||e.type==SDL_CONTROLLERDEVICEREMOVED)&&c.source>=2&&
-                (!pad||!SDL_GameControllerGetAttached(pad.get())))pad.reset(selected_pad(c,false,partner_pad.get()));
-            if(cooperative&&(e.type==SDL_CONTROLLERDEVICEADDED||e.type==SDL_CONTROLLERDEVICEREMOVED)&&
-                (!partner_pad||!SDL_GameControllerGetAttached(partner_pad.get())))partner_pad.reset(selected_pad(c,true,pad.get()));
+            input.event(e);
             if(e.type==SDL_KEYDOWN||e.type==SDL_KEYUP) {
                 bool down=e.type==SDL_KEYDOWN;int key=e.key.keysym.scancode;
                 if(key==SDL_SCANCODE_RETURN||key==SDL_SCANCODE_KP_ENTER){
@@ -492,8 +476,9 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
                 }
             }
 #ifdef RECOMP_LAUNCHER
-            if(paused&&pad&&(e.type==SDL_CONTROLLERBUTTONDOWN||e.type==SDL_CONTROLLERBUTTONUP)&&
-                e.cbutton.which==SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pad.get()))) {
+            SDL_JoystickID menu_device=0;
+            if(paused&&(e.type==SDL_CONTROLLERBUTTONDOWN||e.type==SDL_CONTROLLERBUTTONUP)&&
+                input.device(DesktopInput::main_player,menu_device)&&e.cbutton.which==menu_device) {
                 int b=e.cbutton.button,action=b==SDL_CONTROLLER_BUTTON_DPAD_UP?RECOMP_RUNTIME_UI_INPUT_UP:
                     b==SDL_CONTROLLER_BUTTON_DPAD_DOWN?RECOMP_RUNTIME_UI_INPUT_DOWN:b==SDL_CONTROLLER_BUTTON_DPAD_LEFT?RECOMP_RUNTIME_UI_INPUT_LEFT:
                     b==SDL_CONTROLLER_BUTTON_DPAD_RIGHT?RECOMP_RUNTIME_UI_INPUT_RIGHT:b==SDL_CONTROLLER_BUTTON_A?RECOMP_RUNTIME_UI_INPUT_ACCEPT:
@@ -504,9 +489,13 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
         }
         const auto* keys=SDL_GetKeyboardState(nullptr);
         if(qa&&qa->keyboard)keys=qa->keyboard(qa->context,keys);
-        auto pressed=[&](int key){return key>0&&key<SDL_NUM_SCANCODES&&(keys[key]||review.key_down(key))&&!(fullscreen_enter&&(key==SDL_SCANCODE_RETURN||key==SDL_SCANCODE_KP_ENTER));};
+        // One composed keyboard snapshot (host keys plus private review keys)
+        // feeds the shared input core with the current controller states.
+        for(unsigned key=0;key<held_keys.size();++key)held_keys[key]=keys[key]||review.key_down(int(key));
+        if(fullscreen_enter)held_keys[SDL_SCANCODE_RETURN]=held_keys[SDL_SCANCODE_KP_ENTER]=0;
+        input.update(held_keys.data());
         std::array<bool,7> shortcuts{};
-        for(unsigned i=0;i<(c.legacy_preferences?shortcuts.size():4u);++i)shortcuts[i]=pad_binding(pad.get(),c.shortcut_pads[i],c.deadzone,!c.legacy_preferences);
+        for(unsigned i=0;i<shortcuts.size();++i)shortcuts[i]=input.shortcut_held(i);
         if((shortcuts[0]&&!pad_shortcuts[0])||(shortcuts[4]&&!pad_shortcuts[4]))toggle=true;
         if(toggle)toggle_menu();
         if(!paused&&c.shortcuts) {
@@ -522,17 +511,18 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
             c.adaptive&&c.view_width<0?unsigned(std::max(0,height)):144u);
         if(net&&network_coop)net->presentation_coop_view(c.coop_view);
 #endif
+        // Console translation: logical actions to the Game Boy joypad matrix.
         uint8_t buttons=0,partner_buttons=0,virtual_buttons=0,partner_virtual=0;constexpr unsigned bits[]={2,3,1,0,4,5,7,6};
-        for(unsigned i=0;i<8;++i)if((c.source==1&&pressed(c.keys[i]))||
-            (c.source>=2&&pad_binding(pad.get(),c.pads[i],c.deadzone)))buttons|=1<<bits[i];
-        if(c.legacy_preferences)for(unsigned i=0;i<8;++i)if((c.source==1&&pressed(c.alternate_keys[i]))||
-            (c.source>=2&&pad_binding(pad.get(),c.alternate_pads[i],c.deadzone)))buttons|=1<<bits[i];
-        if(cooperative)for(unsigned i=0;i<8;++i)if((c.partner_source==1&&pressed(c.partner_keys[i]))||
-            (c.partner_source>=2&&pad_binding(partner_pad.get(),c.partner_pads[i],c.partner_deadzone)))partner_buttons|=1<<bits[i];
-        for(unsigned i=0;i<2;++i)if((c.source==1&&pressed(c.keys[i+8]))||
-            (c.source>=2&&pad_binding(pad.get(),c.pads[i+8],c.deadzone)))virtual_buttons|=1<<i;
-        if(cooperative)for(unsigned i=0;i<2;++i)if((c.partner_source==1&&pressed(c.partner_keys[i+8]))||
-            (c.partner_source>=2&&pad_binding(partner_pad.get(),c.partner_pads[i+8],c.partner_deadzone)))partner_virtual|=1<<i;
+        const uint32_t main_actions=input.sample(DesktopInput::main_player);
+        const uint32_t partner_actions=cooperative?input.sample(DesktopInput::partner_player):0u;
+        for(unsigned i=0;i<8;++i) {
+            if(main_actions&((1u<<(DesktopInput::game+i))|(1u<<(DesktopInput::alternate+i))))buttons|=1<<bits[i];
+            if(partner_actions&(1u<<(DesktopInput::game+i)))partner_buttons|=1<<bits[i];
+        }
+        for(unsigned i=0;i<2;++i) {
+            if(main_actions&(1u<<(DesktopInput::game+8+i)))virtual_buttons|=1<<i;
+            if(partner_actions&(1u<<(DesktopInput::game+8+i)))partner_virtual|=1<<i;
+        }
         if(suppress_inputs){if(!(buttons|partner_buttons|virtual_buttons|partner_virtual))suppress_inputs=false;buttons=partner_buttons=virtual_buttons=partner_virtual=0;}
         if(!qa&&!(SDL_GetWindowFlags(window.get())&SDL_WINDOW_INPUT_FOCUS))buttons=partner_buttons=virtual_buttons=partner_virtual=0;
         if(qa&&qa->input&&solo)buttons=qa->input(qa->context,tick,*solo);
@@ -541,19 +531,18 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
         // local player's host clock; it never skips logical frames or inputs.
         const bool turbo=solo&&!paused&&!review.hold&&!suppress_inputs&&
             (qa||review.active()||(SDL_GetWindowFlags(window.get())&SDL_WINDOW_INPUT_FOCUS))&&
-            (pressed(c.turbo_key)||pad_binding(pad.get(),c.turbo_pad,c.deadzone)||
-             (c.legacy_preferences&&(pressed(c.turbo_alternate_key)||pad_binding(pad.get(),c.turbo_alternate_pad,c.deadzone))));
+            (input.held(DesktopInput::main_player,DesktopInput::turbo)||input.held(DesktopInput::main_player,DesktopInput::turbo_alternate));
         if(turbo!=turbo_active) {
             turbo_active=turbo;turbo_audio_phase=0;
-            next=double(SDL_GetPerformanceCounter())/SDL_GetPerformanceFrequency();
-            if(audio)SDL_ClearQueuedAudio(audio);
+            select_pacing();
+            audio.reset();
         }
         local_buttons=paused?0:buttons;
         local_virtual=paused?0:virtual_buttons;
         std::vector<int16_t> frame_pcm;
 #ifdef GBCLLR_NETPLAY
         if(net) {
-            if(!running&&!closing){closing=true;running=true;local_buttons=local_virtual=0;if(audio)SDL_ClearQueuedAudio(audio);if(net->ready())net->quiesce();}
+            if(!running&&!closing){closing=true;running=true;local_buttons=local_virtual=0;audio.reset();if(net->ready())net->quiesce();}
             if(closing)local_buttons=local_virtual=0;
             try {
                 if(!net->ready()&&closing)running=false;
@@ -567,11 +556,11 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
         } else
 #endif
         {
-        bool rewind=c.shortcuts&&((c.shortcut_keys[1]>0&&keys[c.shortcut_keys[1]])||shortcuts[1]);
+        bool rewind=c.shortcuts&&(input.held(DesktopInput::main_player,DesktopInput::rewind_key)||shortcuts[1]);
         if(!paused&&!review.hold&&rewind&&tick) {
             auto data=ring->peek(tick-1);
             if(data) {std::string error;if(!solo->restore(*data,error))throw std::runtime_error(error);--tick;ring->drop_after(tick);}
-            if(audio)SDL_ClearQueuedAudio(audio);
+            audio.reset();
         } else if(!paused&&!review.hold) {
             solo->mod_coop_shared_world(c.coop_shared&&c.coop_view==0);
             solo->run_frame(gbcllr::LogicalInput{buttons,virtual_buttons},gbcllr::LogicalInput{partner_buttons,partner_virtual});++tick;snapshot();
@@ -582,24 +571,33 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
         bool classic=c.sgb_border&&sgb.border_ready;
         if(classic){view.width=160;view.height=144;view.expanded=false;view.pixels=solo->pixels();}
         if(c.sgb_colors)view=presentation_transform.cartridge_sgb_colors(view,sgb);
-        unsigned canvas_width=classic?256:view.width,canvas_height=classic?224:view.height;
-        double scale=std::min(std::max(1,width-2*frame_padding)/double(canvas_width),std::max(1,height-2*frame_padding)/double(canvas_height));
-        SDL_Rect canvas{int((width-canvas_width*scale)/2),int((height-canvas_height*scale)/2),std::max(1,int(canvas_width*scale)),std::max(1,int(canvas_height*scale))};
+        const int canvas_width=classic?256:int(view.width),canvas_height=classic?224:int(view.height);
+        // Shared geometry: rounded aspect fit, or whole-pixel multiples when
+        // integer scaling is selected, inside the optional frame padding.
+        const int area_width=std::max(1,width-2*frame_padding),area_height=std::max(1,height-2*frame_padding);
+        const auto layout=c.integer_scale?
+            retro::presentation::compute_integer_presentation_layout(area_width,area_height,canvas_width,canvas_height):
+            retro::presentation::compute_adaptive_presentation_layout(area_width,area_height,canvas_width,canvas_height);
+        SDL_Rect canvas{frame_padding+layout.x,frame_padding+layout.y,std::max(1,layout.width),std::max(1,layout.height)};
         SDL_Rect dest=canvas;
-        if(classic){dest.x+=int(48*scale);dest.y+=int(40*scale);dest.w=std::max(1,int(160*scale));dest.h=std::max(1,int(144*scale));}
+        if(classic) {
+            // The cartridge border's fixed 160x144 window at (48,40).
+            float left=0,top=0,right=0,bottom=0;
+            retro::presentation::logical_point_to_presentation(layout,256,224,48,40,&left,&top);
+            retro::presentation::logical_point_to_presentation(layout,256,224,208,184,&right,&bottom);
+            dest={frame_padding+int(left),frame_padding+int(top),std::max(1,int(right)-int(left)),std::max(1,int(bottom)-int(top))};
+        }
         // Prepare colors once at source size. The owned shader performs the
         // destination sampling; failed/unsupported devices use the CPU service.
         bool native_lcd=c.presentation.enabled&&c.presentation.effect==3&&lcd.available()&&dest.w<=4096&&dest.h<=4096;
         auto settings=c.presentation;
         if(native_lcd)settings.effect=0;
         auto presented=presentation_transform.apply(view,settings,unsigned(dest.w),unsigned(dest.h));
-        if(presented.width!=texture_width||presented.height!=texture_height) {
-            texture.reset(SDL_CreateTexture(renderer.get(),SDL_PIXELFORMAT_ARGB8888,SDL_TEXTUREACCESS_STREAMING,int(presented.width),int(presented.height)));
-            if(!texture)throw std::runtime_error(SDL_GetError());
-            texture_width=presented.width;texture_height=presented.height;
-            if(SDL_SetTextureScaleMode(texture.get(),gbcllr::presentation_linear(c.presentation,c.linear)?SDL_ScaleModeLinear:SDL_ScaleModeNearest))throw std::runtime_error(SDL_GetError());
-        }
-        if(!native_lcd)SDL_UpdateTexture(texture.get(),nullptr,presented.pixels.data(),int(presented.width)*4);
+        auto upload_picture=[&] {
+            if(!rp_sdl2_prepare_source(picture.get(),presented.width,presented.height,0,nullptr,nullptr)||
+               !rp_sdl2_upload(picture.get(),presented.pixels.data(),int(presented.width)*4))throw std::runtime_error(SDL_GetError());
+        };
+        if(!native_lcd){set_picture_linear(gbcllr::presentation_linear(c.presentation,c.linear));upload_picture();}
         SDL_SetRenderDrawColor(renderer.get(),0,0,0,255);SDL_RenderClear(renderer.get());
         if(frame_padding) {
             SDL_Rect frame{canvas.x-frame_padding,canvas.y-frame_padding,canvas.w+2*frame_padding,canvas.h+2*frame_padding};
@@ -607,24 +605,20 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
             SDL_SetRenderDrawColor(renderer.get(),shade,shade,shade,255);SDL_RenderFillRect(renderer.get(),&frame);
         }
         if(classic){
-            if(!border_texture){border_texture.reset(SDL_CreateTexture(renderer.get(),SDL_PIXELFORMAT_ARGB8888,SDL_TEXTUREACCESS_STREAMING,256,224));if(!border_texture)throw std::runtime_error(SDL_GetError());SDL_SetTextureScaleMode(border_texture.get(),SDL_ScaleModeNearest);}
+            if(!border){border.reset(rp_sdl2_create(renderer.get(),SDL_PIXELFORMAT_ARGB8888,256,224,0));if(!border)throw std::runtime_error(SDL_GetError());}
             if(shown_border_revision!=sgb.border_revision||shown_border_pixels!=sgb.border.data()){
-                SDL_UpdateTexture(border_texture.get(),nullptr,sgb.border.data(),256*4);shown_border_revision=sgb.border_revision;shown_border_pixels=sgb.border.data();
+                if(!rp_sdl2_upload(border.get(),sgb.border.data(),256*4))throw std::runtime_error(SDL_GetError());
+                shown_border_revision=sgb.border_revision;shown_border_pixels=sgb.border.data();
             }
-            SDL_RenderCopy(renderer.get(),border_texture.get(),nullptr,&canvas);
+            rp_sdl2_copy(border.get(),rp_sdl2_texture(border.get()),nullptr,&canvas,256,224,0);
         }
         if(!native_lcd||!lcd.draw(presented,dest)){
             if(native_lcd){
+                // CPU LCD service at destination size, sampled linearly.
                 presented=presentation_transform.apply(view,c.presentation,unsigned(dest.w),unsigned(dest.h));
-                if(presented.width!=texture_width||presented.height!=texture_height){
-                    texture.reset(SDL_CreateTexture(renderer.get(),SDL_PIXELFORMAT_ARGB8888,SDL_TEXTUREACCESS_STREAMING,int(presented.width),int(presented.height)));
-                    if(!texture)throw std::runtime_error(SDL_GetError());
-                    texture_width=presented.width;texture_height=presented.height;
-                    SDL_SetTextureScaleMode(texture.get(),SDL_ScaleModeLinear);
-                }
-                SDL_UpdateTexture(texture.get(),nullptr,presented.pixels.data(),int(presented.width)*4);
+                set_picture_linear(true);upload_picture();
             }
-            SDL_RenderCopy(renderer.get(),texture.get(),nullptr,&dest);
+            rp_sdl2_copy(picture.get(),rp_sdl2_texture(picture.get()),nullptr,&dest,int(presented.width),int(presented.height),0);
         }
         auto fps_now=SDL_GetTicks64();
         if(tick<fps_tick){fps_tick=tick;fps_time=fps_now;shown_fps=0;}
@@ -636,24 +630,34 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
         ImGui::Render();ImGui_ImplSDLRenderer2_RenderDrawData(ImGui::GetDrawData(),renderer.get());
 #endif
         review.renderer_name=renderer_info.name;review.lcd_gpu_draws=lcd.draws();review.lcd_upload_bytes=lcd.upload_bytes();
-        auto capture_review=[&](const std::filesystem::path& path){
+        // The complete presented composition, read before Present.
+        auto read_presented=[&](Uint32 format) {
             int w=0,h=0;SDL_GetRendererOutputSize(renderer.get(),&w,&h);
-            auto surface=std::unique_ptr<SDL_Surface,decltype(&SDL_FreeSurface)>(SDL_CreateRGBSurfaceWithFormat(0,w,h,32,SDL_PIXELFORMAT_ARGB8888),SDL_FreeSurface);
-            if(!surface||SDL_RenderReadPixels(renderer.get(),nullptr,SDL_PIXELFORMAT_ARGB8888,surface->pixels,surface->pitch)||SDL_SaveBMP(surface.get(),path.string().c_str()))throw std::runtime_error(SDL_GetError());
+            auto surface=std::unique_ptr<SDL_Surface,decltype(&SDL_FreeSurface)>(SDL_CreateRGBSurfaceWithFormat(0,w,h,32,format),SDL_FreeSurface);
+            if(!surface||SDL_RenderReadPixels(renderer.get(),nullptr,format,surface->pixels,surface->pitch))throw std::runtime_error(SDL_GetError());
+            return surface;
+        };
+        auto capture_review=[&](const std::filesystem::path& path){
+            auto surface=read_presented(SDL_PIXELFORMAT_ARGB8888);
+            if(SDL_SaveBMP(surface.get(),path.string().c_str()))throw std::runtime_error(SDL_GetError());
         };
         bool review_changed=solo&&review.poll(*solo,tick,running,paused,capture_review,
             [&]{ring->clear();snapshot();},[&](unsigned w,unsigned h){SDL_SetWindowSize(window.get(),int(w),int(h));});
 #if GBCLLR_STANDARD_REVIEW
         auto capture_standard=[&](const char *path) {
-            int w=0,h=0;SDL_GetRendererOutputSize(renderer.get(),&w,&h);
-            auto surface=std::unique_ptr<SDL_Surface,decltype(&SDL_FreeSurface)>(SDL_CreateRGBSurfaceWithFormat(0,w,h,32,SDL_PIXELFORMAT_RGBA32),SDL_FreeSurface);
-            if(!surface||SDL_RenderReadPixels(renderer.get(),nullptr,SDL_PIXELFORMAT_RGBA32,surface->pixels,surface->pitch))throw std::runtime_error(SDL_GetError());
-            char error[1024];if(!recomp_review_write_png_rgba(path,w,h,static_cast<const unsigned char *>(surface->pixels),surface->pitch,error,sizeof error))throw std::runtime_error(error);
+            auto surface=read_presented(SDL_PIXELFORMAT_RGBA32);
+            std::ofstream out(std::filesystem::u8path(path),std::ios::binary|std::ios::trunc);
+            auto sink=[](void* stream,const void* data,size_t size){
+                auto& file=*static_cast<std::ofstream*>(stream);file.write(static_cast<const char*>(data),std::streamsize(size));return int(bool(file));
+            };
+            if(!out||rp_png_write_rgba_sink(sink,&out,static_cast<const uint8_t*>(surface->pixels),surface->w,surface->h,size_t(surface->pitch)))
+                throw std::runtime_error("could not write the presented capture PNG");
+            out.close();if(!out)throw std::runtime_error("could not write the presented capture PNG");
         };
         review_changed=standard_review.poll(tick,running,paused,capture_standard,[&]{ring->clear();snapshot();})||review_changed;
 #endif
         if(review_changed) {
-            suppress_inputs=true;local_buttons=0;if(audio)SDL_ClearQueuedAudio(audio);
+            suppress_inputs=true;local_buttons=0;audio.reset();
             if(review.wants_play&&paused)toggle_menu();
         }
 #ifdef GBCLLR_NETPLAY
@@ -671,10 +675,9 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
 #ifdef GBCLLR_NETPLAY
         if(net&&tick==previous_tick){SDL_Delay(1);continue;}
 #endif
-        next+=70224.0/4194304.0/(turbo_active?DesktopConfig::turbo_multiplier:1);
-        double now=double(SDL_GetPerformanceCounter())/SDL_GetPerformanceFrequency();
-        if(next>now)SDL_Delay(uint32_t((next-now)*1000));else if(now-next>0.25)next=now;
-        if(audio&&SDL_GetQueuedAudioSize(audio)>48000*4/4)SDL_ClearQueuedAudio(audio);
+        const uint64_t deadline=retro_frame_pacer_deadline(&pacer,SDL_GetPerformanceCounter());
+        const uint64_t now=SDL_GetPerformanceCounter();
+        if(deadline>now)SDL_Delay(uint32_t((deadline-now)*1000/counter_frequency));
     }
 #ifdef GBCLLR_NETPLAY
     if(net)try {
@@ -682,6 +685,13 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
     }catch(const std::exception& error){c.link_error=error.what();notice(std::string("Native save preserved: ")+error.what());}
 #endif
     diagnostics.log("LCD GPU draws="+std::to_string(lcd.draws())+" upload_bytes="+std::to_string(lcd.upload_bytes()));
+    if(audio) {
+        // Counters since the last reset (pause, load, rewind or menu).
+        const auto delivery=audio.stats();
+        diagnostics.log("Audio bridge: pushed="+std::to_string(delivery.pushed_frames)+" pulled="+std::to_string(delivery.pulled_frames)+
+            " underruns="+std::to_string(delivery.underrun_events)+" overflow_drops="+std::to_string(delivery.overflow_drops)+
+            " concealed_frames="+std::to_string(delivery.stretch_frames)+" fill_ms="+std::to_string(delivery.last_fill_ms));
+    }
     c.persist();return linked&&!c.link_error.empty()?2:return_to_launcher?1:0;
 }
 int desktop(gbcllr::Machine& machine,const std::filesystem::path& save,bool muted,DesktopConfig& config) {
