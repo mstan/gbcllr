@@ -675,6 +675,7 @@ bool desktop_prepare(DesktopConfig& c,std::filesystem::path& rom,std::filesystem
         if(c.package&&(c.package->feature.plugin=="gbcllr.xtreme2.coop"||c.package->feature.plugin=="gbcllr.xtreme2.adaptive-view"))gi.native_player_count=gi.num_players=2;
         gi.bios_verify_for_rom=desktop_verify_boot_for_rom;gi.bios_verify_ctx=&boot_context;
         gi.native_save_path=native_save_path;gi.native_save_path_ctx=&c;
+        if(c.package&&c.package->feature.plugin=="gbcllr.oracle.adaptive-view")gi.camera_zoom_feature="adaptive-view";
         gi.config_path=config.c_str();gi.rom_cache_path=cache.c_str();gi.default_settings=&defaults;
         gi.settings_bindings=1;
         const char* virtual_labels[]={"Virtual L","Virtual R","Up (alternate)","Down (alternate)","Left (alternate)","Right (alternate)",

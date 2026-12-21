@@ -126,6 +126,7 @@ public:
     // Pure host viewport input. A simulation-affecting view module must be
     // selected before boot; its effective width/state are in snapshots.
     void mod_viewport(unsigned width,unsigned height);
+    bool mod_oracle_camera(unsigned percent=0);
     void mod_oracle_visibility(bool hide_closed_rooms); // Host-only room reveal policy.
     void mod_coop_view(unsigned mode,unsigned actor=0); // Host-only unified/peer/split presentation.
     void mod_coop_shared_world(bool enabled); // Common gameplay policy, sampled before simulation.

@@ -864,6 +864,7 @@ std::string Machine::diagnostic_metadata() const {
     return diagnostic_machine_metadata(rom_identity(),impl_->options);
 }
 void Machine::mod_viewport(unsigned width,unsigned height) {frame_observation_.width=width;frame_observation_.height=height;impl_->mods.viewport(width,height);}
+bool Machine::mod_oracle_camera(unsigned percent){return impl_->mods.oracle_camera(percent);}
 void Machine::mod_oracle_visibility(bool hide){frame_observation_.hide_closed_rooms=hide;impl_->mods.oracle_visibility(hide);}
 void Machine::mod_coop_view(unsigned mode,unsigned actor){frame_observation_.coop_view=mode;frame_observation_.coop_actor=actor;impl_->mods.coop_view(mode,actor);}
 void Machine::mod_coop_shared_world(bool enabled){frame_observation_.shared_world=enabled;impl_->mods.coop_shared_world(enabled);}

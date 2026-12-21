@@ -31,6 +31,8 @@ using World=OracleWorldState;
 }
 struct OracleNativeMods::Impl {
  const Binding& b;unsigned variant;int requested=-1;unsigned width=256;World world{};State& s=world.active;
+ unsigned base_width=256, zoom=100, field_height=128;
+ std::vector<uint32_t> framed;
  bool hide_closed_rooms=false; // Host presentation only; preparation never uses it.
  std::unique_ptr<Machine> scratch;
  std::vector<uint8_t> aligned_owner;bool share_owner=false; // One synchronous frame only; never serialized.
@@ -368,7 +370,18 @@ struct OracleNativeMods::Impl {
    auto* o=r+0x1040+page*256;bool native=o[0]&&(following_slot(r,page)||o[1]==0xe0||(o[1]==0x1e&&o[2]>=0x10&&o[2]<=0x13));if(!native)std::fill_n(o,64,0);
   }
   for(unsigned page=0;page<16;++page) {
-   if(adopted_npc(room,page)&&npc_map[page]>=0)import(room.ram.data()+0x1040+page*256,r+0x1040+unsigned(npc_map[page])*256);
+   if(npc_map[page]>=0) {
+    auto* cached=room.ram.data()+0x1040+page*256;
+    auto* fresh=r+0x1040+unsigned(npc_map[page])*256;
+    if(adopted_npc(room,page))import(cached,fresh);
+    else if(cached[0]&&fresh[0]&&cached[1]==fresh[1]&&cached[2]==fresh[2]&&
+            !(cached[0x1a]&128)&&cached[0x1e]==fresh[0x1e]&&cached[0x1f]==fresh[0x1f]) {
+     // Hidden controllers keep their fresh script state, but the object tile
+     // allocator and VRAM below belong to the prepared room. A later reveal
+     // must use that same allocation, even if entry changed the object slot.
+     fresh[0x1d]=cached[0x1d];
+    }
+   }
    for(unsigned type=2;type<4;++type)import(room.ram.data()+0x1000+page*256+type*64,r+0x1000+page*256+type*64);
   }
   for(unsigned fresh=0;fresh<16;++fresh) {
@@ -1042,6 +1055,18 @@ struct OracleNativeMods::Impl {
   if(!ready())return false;capture(c,&room);
   return c.wram[b.group-0xc000]==group&&c.wram[b.room-0xc000]==id&&ordinary(room);
  }
+ // Both tick paths start with a complete room and verify its identity.
+ // capture invalidates the slot before checking whether a guest has a
+ // drawable frame. Only store replaces its contents. On a skipped frame,
+ // retain the last picture for rendering and retry on the next tick.
+ // Never adopt that prediction into the live game or publish its effects.
+ bool refresh_neighbor(ModContext& c,State& room) {
+  capture(c,&room);
+  if(room.valid==1)return true;
+  room.valid=1;
+  room.authority|=2;
+  return false;
+ }
  void tick_original(Machine& owner,State& room) {
   auto* guest=aligned_copy(owner);if(!guest)return;
   auto c=guest->presentation_context();
@@ -1049,7 +1074,7 @@ struct OracleNativeMods::Impl {
   local(c,room);shadow(c,room.ram[b.room-0xc000]);
   guest->run_frame(0);guest->take_audio();c=guest->presentation_context();
   if(c.wram[b.group-0xc000]!=room.ram[b.group-0xc000]||c.wram[b.room-0xc000]!=room.ram[b.room-0xc000])return;
-  capture(c,&room);++world.ticks;
+  if(refresh_neighbor(c,room))++world.ticks;
  }
  void tick(Machine& owner,State& room) {
 #if !GBCLLR_ORACLE_GFX_DATA
@@ -1081,7 +1106,8 @@ struct OracleNativeMods::Impl {
     std::array<uint8_t,1> video{lcdc};guest->debug_write(0xff40,video);guest->take_audio();
     c=guest->presentation_context();
     if(c.wram[b.group-0xc000]==room.ram[b.group-0xc000]&&c.wram[b.room-0xc000]==room.ram[b.room-0xc000]){
-     bool real_items=bool(room.authority&1);capture(c,&room);
+     bool real_items=bool(room.authority&1);
+     if(!refresh_neighbor(c,room))return;
      auto live_effects=owner.presentation_context();
      for(const auto& effect:effects)if(!apply_effect(live_effects,room,effect)){room.authority|=2;++world.failures;}
      if(!stable_progress(live_effects.wram,room.ram.data()))room.authority|=2;
@@ -1128,7 +1154,7 @@ struct OracleNativeMods::Impl {
   for(int dy=-1;dy<=1;++dy)for(int dx=first;dx<=last;++dx){
    int col=int(grid&15)+dx,row=int(grid>>4)+dy;if((!dx&&!dy)||col<0||col>=int(extent)||row<0||row>=16)continue;
    int ox=-view.left+dx*rw,oy=16-top+dy*rh;
-   bool horizontal=ox<int(width)&&ox+rw>0,visible=horizontal&&oy<144&&oy+rh>16;
+   bool horizontal=ox<int(width)&&ox+rw>0,visible=horizontal&&oy<16+int(field_height)&&oy+rh>16;
    if(!horizontal&&std::abs(dx)>1)continue;
    int distance=std::abs(dx*rw+rw/2-world.focus_x)+std::abs(dy*rh+rh/2-world.focus_y);
    int id=neighbor(s.ram.data(),dx,dy);if(id<0)continue;
@@ -1146,7 +1172,7 @@ struct OracleNativeMods::Impl {
        (room.ram[b.room-0xc000]&15)<extent) {
     unsigned p=position(room);int dx=int(p&15)-int(grid&15),dy=int(p>>4)-int(grid>>4);
     int ox=-view.left+dx*rw,oy=16-top+dy*rh;
-    if(ox<int(width)&&ox+rw>0&&oy<144&&oy+rh>16&&++ready==2){share_owner=true;break;}
+    if(ox<int(width)&&ox+rw>0&&oy<16+int(field_height)&&oy+rh>16&&++ready==2){share_owner=true;break;}
    }
   }
 #endif
@@ -1228,7 +1254,7 @@ struct OracleNativeMods::Impl {
   if(height==16)tile&=254;
   for(int dy=0;dy<height;++dy)for(int dx=0;dx<8;++dx) {
    int x=sx+dx,y=sy+dy;
-   if(x<0||x>=int(width)||y<16||y>=144||(copy_native_center&&x>=center&&x<center+160))continue;
+   if(x<0||x>=int(width)||y<16||y>=16+int(field_height)||(copy_native_center&&x>=center&&x<center+160))continue;
    int wx=x-ox,wy=y-oy;
    if(copy_native_center&&(wx<0||wx>=s.room_width||wy<0||wy>=s.room_height))continue;
    int py=(attr&64)?height-1-dy:dy;
@@ -1295,21 +1321,23 @@ struct OracleNativeMods::Impl {
     left=overworld(s)?world.focus_x-int(width)/2:
      int(width)>=scene_right-scene_left?(scene_left+scene_right-int(width))/2:
       std::clamp(world.focus_x-int(width)/2,scene_left,scene_right-int(width));
-    top=std::clamp(world.focus_y-80,scene_top,scene_bottom-128);
+    const int h=int(field_height);
+    top=h>=scene_bottom-scene_top?(scene_top+scene_bottom-h)/2:
+        std::clamp(world.focus_y-16-h/2,scene_top,scene_bottom-h);
    }
   }
   return {left,top,scene_left,scene_right,scene_top,scene_bottom,native_center};
  }
  ModView render(ModContext& c,std::span<const uint32_t> native) {
-  ModView out;out.width=width;out.expanded=world.mode&&s.valid&&width>160;
-  pixels.assign(size_t(width)*144,0xff000000u);opaque.assign(pixels.size(),0);priority.assign(pixels.size(),0);
+  ModView out;out.width=width;out.expanded=world.mode&&s.valid&&(width>160||zoom!=100);
+  pixels.assign(size_t(width)*(16+field_height),0xff000000u);opaque.assign(pixels.size(),0);priority.assign(pixels.size(),0);
   auto view=camera();int center=int(width-160)/2,rw=s.room_width,rh=s.room_height;
   int left=view.left,top=view.top,scene_left=view.lo,scene_right=view.hi,scene_top=view.above,scene_bottom=view.below;
-  copy_native_center=!out.expanded||view.native_center;
+  copy_native_center=!out.expanded||(view.native_center&&field_height==128);
   fade_palette=world.mode==4?c.ppu:nullptr;
   struct ClearPalette {const ModPpu*& value;~ClearPalette(){value=nullptr;}} clear_palette{fade_palette};
   if(out.expanded) {
-   for(unsigned y=16;y<144;++y)for(unsigned x=0;x<width;++x)
+   for(unsigned y=16;y<16+field_height;++y)for(unsigned x=0;x<width;++x)
     terrain(c,s,x,y,left+int(x),top+int(y)-16);
    if(ordinary(s)) {
     unsigned room=ram(b.room),group=ram(b.group);
@@ -1319,7 +1347,7 @@ struct OracleNativeMods::Impl {
      int dx=(int(position(neighbor)&15)-int(position(s)&15))*rw;
      int dy=(int(position(neighbor)>>4)-int(position(s)>>4))*rh;
      int ox=-left+dx,oy=16-top+dy;
-     for(unsigned y=16;y<144;++y)for(unsigned x=0;x<width;++x) {
+     for(unsigned y=16;y<16+field_height;++y)for(unsigned x=0;x<width;++x) {
       if(copy_native_center&&int(x)>=center&&int(x)<center+160)continue;
       int wx=int(x)-ox,wy=int(y)-oy;
       if(wx>=0&&wx<neighbor.room_width&&wy>=0&&wy<neighbor.room_height)terrain(c,neighbor,x,y,wx,wy);
@@ -1337,26 +1365,51 @@ struct OracleNativeMods::Impl {
     out.sprites+=objects(c,room,-left+dx,16-top+dy,15);
    }
    if(!copy_native_center&&world.owner.valid)out.sprites+=objects(c,world.owner,-left,16-top,1);
-   if(!copy_native_center)for(unsigned y=16;y<144;++y)for(unsigned x=0;x<width;++x)
+   if(!copy_native_center)for(unsigned y=16;y<16+field_height;++y)for(unsigned x=0;x<width;++x)
     if(left+int(x)<scene_left||left+int(x)>=scene_right||top+int(y)-16<scene_top||top+int(y)-16>=scene_bottom)pixels[size_t(y)*width+x]=0xff000000u;
    for(unsigned y=0;y<16;++y)std::fill_n(pixels.data()+size_t(y)*width,width,native[y*160]);
   }
   for(unsigned y=0;y<(copy_native_center?144u:16u);++y)std::copy_n(native.data()+y*160,160,pixels.data()+size_t(y)*width+center);
+  // World pixels and screen-space UI use independent transforms. For wider
+  // views keep two samples per logical pixel so none of the source rows
+  // disappear at half scale. A closer view crops around the active player.
+  if(out.expanded&&zoom!=100) {
+   const unsigned density=zoom<100?2:1;
+   const unsigned dst_w=base_width*density,dst_h=128*density;
+   const int sw=std::min(int(width),int((base_width*100+zoom/2)/zoom));
+   const int sh=std::min(int(field_height),int((12800+zoom/2)/zoom));
+   const int sx=std::clamp(world.focus_x-left-sw/2,0,int(width)-sw);
+   const int sy=std::clamp(world.focus_y-16-top-sh/2,0,int(field_height)-sh);
+   framed.resize(size_t(dst_w)*(dst_h+16*density));
+   for(unsigned y=0;y<16*density;++y)for(unsigned x=0;x<dst_w;++x)
+    framed[size_t(y)*dst_w+x]=native[(y/density)*160+std::clamp(int(x/density)-int(base_width-160)/2,0,159)];
+   for(unsigned y=0;y<dst_h;++y) {
+    auto src=pixels.data()+size_t(16+sy+y*sh/dst_h)*width+sx;
+    auto dst=framed.data()+size_t(16*density+y)*dst_w;
+    for(unsigned x=0;x<dst_w;++x)dst[x]=src[x*sw/dst_w];
+   }
+   out.width=dst_w;out.height=144*density;
+   pixels.swap(framed);
+  }
   if(out.expanded&&world.mode==3) {
-   // The native textbox consists of priority tiles in BG palette0. Copy only
-   // that live UI layer; the expanded field and complete actors stay behind it.
-   unsigned lcdc=c.wram[0x491],map=(lcdc&8)?0x1c00:0x1800;
-   for(unsigned y=16;y<144;++y)for(unsigned x=0;x<160;++x){
-    unsigned bx=(x+c.wram[0x493])&255,by=(y+c.wram[0x492])&255;
-    unsigned cell=map+(by/8)*32+bx/8;
-    if((c.vram[cell+0x2000]&0x87)==0x80)pixels[size_t(y)*width+unsigned(center)+x]=native[size_t(y)*160+x];
+   // The game publishes an 18 x 5 tile textbox in the scrolling BG ring.
+   // Copy the complete rectangle from the finished native frame. Coloured
+   // text and scrolling blank cells need not use the frame's palette.
+   const unsigned map=c.wram[0x70d8]|(unsigned(c.wram[0x70d9])<<8);
+   if(map>=0x9800&&map<0xa000) {
+    const int x0=((int(c.wram[0x70cc])+1)*8-c.wram[0x493])&255;
+    const int y0=(int((map&0x3e0)>>2)-c.wram[0x492])&255;
+    unsigned scale=out.height/144,offset=(out.width-160*scale)/2;
+    for(int y=std::max(16,y0);y<std::min(144,y0+40);++y)for(unsigned dy=0;dy<scale;++dy)
+     for(int x=x0;x<std::min(160,x0+144);++x)
+      std::fill_n(pixels.data()+size_t(y*scale+dy)*out.width+offset+x*scale,scale,native[y*160+x]);
    }
   }
   if(out.expanded&&world.mode==4) {
    auto color=native[16*160];bool uniform=std::all_of(native.begin()+16*160,native.end(),[&](uint32_t p){return p==color;});
    if(uniform)std::fill(pixels.begin()+size_t(16)*width,pixels.end(),color);
   }
-  if(out.expanded&&!copy_native_center) {
+  if(out.expanded&&!copy_native_center&&zoom==100) {
    std::fill(opaque.begin(),opaque.end(),0);std::fill(priority.begin(),priority.end(),0);
    if(world.owner.valid)out.sprites+=objects(c,world.owner,0,16,2,true);
   }
@@ -1374,9 +1427,20 @@ void OracleNativeMods::scanline(ModContext& c,uint8_t line){if(!line){impl_->cap
 void OracleNativeMods::viewport(unsigned w,unsigned h) {
  int64_t width=impl_->requested;if(width<0)width=h?(uint64_t(w)*144+h/2)/h:256;
  unsigned resolved=unsigned(std::clamp<int64_t>(width,160,max_width));
- if(resolved!=impl_->width)impl_->scratch.reset();impl_->width=resolved;
+ impl_->base_width=resolved;
+ const unsigned level=std::min(impl_->zoom,100u);
+ const unsigned field=std::min(max_width,(resolved*100+level/2)/level);
+ if(field!=impl_->width)impl_->scratch.reset();
+ impl_->width=field;impl_->field_height=(12800+level/2)/level;
 }
 void OracleNativeMods::frame(Machine& machine){impl_->frame(machine);}
+bool OracleNativeMods::camera_zoom(unsigned percent) {
+ // Retain framing through connected scrolls and speech. The input gate
+ // below stays closed until the field has control again.
+ if(percent)impl_->zoom=(impl_->world.mode>=1&&impl_->world.mode<=3&&impl_->ordinary(impl_->s))
+     ?std::clamp(percent,50u,200u):100u;
+ return impl_->world.mode==1&&impl_->ordinary(impl_->s);
+}
 void OracleNativeMods::visibility(bool hide){impl_->hide_closed_rooms=hide;}
 void OracleNativeMods::preserve_host_presentation(const OracleNativeMods& from)noexcept{impl_->hide_closed_rooms=from.impl_->hide_closed_rooms;}
 ModView OracleNativeMods::render(ModContext& c,std::span<const uint32_t> native){return impl_->render(c,native);}

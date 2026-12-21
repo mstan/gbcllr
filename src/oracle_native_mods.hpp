@@ -52,6 +52,7 @@ public:
  uint8_t cpu_read(ModContext&,uint16_t,uint8_t,std::span<uint16_t,6>);
  void scanline(ModContext&,uint8_t);
  void viewport(unsigned,unsigned);
+ bool camera_zoom(unsigned percent);
  void visibility(bool hide_closed_rooms);
  void preserve_host_presentation(const OracleNativeMods&)noexcept;
  void frame(Machine&);

@@ -68,6 +68,7 @@ public:
     uint8_t oracle_cpu_read(ModContext&,uint16_t,uint8_t,std::span<uint16_t,6>);
     void scanline(ModContext&,uint8_t line);
     void viewport(unsigned width,unsigned height);
+    bool oracle_camera(unsigned percent);
     void oracle_visibility(bool hide_closed_rooms);
     void coop_view(unsigned mode,unsigned actor);
     void coop_shared_world(bool enabled);
