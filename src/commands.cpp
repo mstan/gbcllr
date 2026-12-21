@@ -164,6 +164,10 @@ static bool commands(Machine* single,CablePair* pair,const std::filesystem::path
             } else if(operation=="coop-view") {
                 if(pair)throw std::runtime_error("Co-op cameras require a single shared machine");
                 auto mode=number(2),actor=number(1);m.mod_coop_view(unsigned(mode),unsigned(actor));
+            } else if(operation=="camera-zoom") {
+                auto percent=number(200);
+                if(percent<50||!m.mod_oracle_camera())throw std::runtime_error("Camera unavailable");
+                m.mod_oracle_camera(unsigned(percent));
             } else if(operation=="view-width") {
                 auto width=number(65536),height=number(65536);m.mod_viewport(unsigned(width),unsigned(height));
             } else if(operation=="sgb-info") {

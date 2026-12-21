@@ -771,6 +771,7 @@ void NativeMods::viewport(unsigned width,unsigned height) {
  impl_->gb_custom_width=int(std::clamp<int64_t>(resolved,160,MAX_WIDTH));
 }
 void NativeMods::frame(Machine& machine){if(coop_)coop_->menu_frame(machine);else if(oracle_)oracle_->frame(machine);else if(gen2_)gen2_->frame(machine);}
+bool NativeMods::oracle_camera(unsigned percent){return oracle_&&oracle_->camera_zoom(percent);}
 void NativeMods::oracle_visibility(bool hide){if(oracle_)oracle_->visibility(hide);}
 void NativeMods::coop_view(unsigned mode,unsigned actor) {
  if(mode>2||actor>1)throw std::runtime_error("Invalid co-op presentation");

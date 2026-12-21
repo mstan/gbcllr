@@ -4,6 +4,7 @@
 #include <gbcllr/execution_report.hpp>
 #ifdef RECOMP_LAUNCHER
 #include "desktop_mods.hpp"
+#include "recomp_camera.h"
 #endif
 #include "desktop_net.hpp"
 #ifndef SDL_MAIN_HANDLED
@@ -446,6 +447,13 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
             if(e.type==SDL_QUIT)running=false;
             if(e.type==SDL_WINDOWEVENT&&e.window.event==SDL_WINDOWEVENT_FOCUS_LOST){suppress_inputs=true;local_buttons=0;}
             input.event(e);
+#ifdef RECOMP_LAUNCHER
+            if(solo&&!paused&&solo->mod_oracle_camera()) {
+                SDL_JoystickID device=-1;
+                input.device(DesktopInput::main_player,device);
+                recomp_camera_event(&e,device);
+            }
+#endif
             if(e.type==SDL_KEYDOWN||e.type==SDL_KEYUP) {
                 bool down=e.type==SDL_KEYDOWN;int key=e.key.keysym.scancode;
                 if(key==SDL_SCANCODE_RETURN||key==SDL_SCANCODE_KP_ENTER){
@@ -505,6 +513,13 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
         pad_shortcuts=shortcuts;
         int width=0,height=0;SDL_GetRendererOutputSize(renderer.get(),&width,&height);
         int frame_padding=c.presentation.enabled&&c.presentation.border?std::clamp(std::min(width,height)/36,0,16):0;
+#ifdef RECOMP_LAUNCHER
+        if(solo) {
+            const bool field=solo->mod_oracle_camera();
+            int level=recomp_camera_update(field&&!paused,0);
+            solo->mod_oracle_camera(unsigned(level));
+        }
+#endif
         if(solo){solo->mod_viewport(unsigned(std::max(0,width-2*frame_padding)),unsigned(std::max(0,height-2*frame_padding)));solo->mod_oracle_visibility(c.hide_closed_rooms);}
 #ifdef GBCLLR_NETPLAY
         if(net)net->presentation_viewport(c.adaptive?(c.view_width<0?unsigned(std::max(0,width)):unsigned(c.view_width)):160u,
@@ -627,6 +642,11 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
 #ifdef RECOMP_LAUNCHER
         if(toast_until&&SDL_TICKS_PASSED(SDL_GetTicks(),toast_until)){recomp_runtime_ui_set_toast(ui,nullptr,nullptr);toast_until=0;}
         ImGui_ImplSDLRenderer2_NewFrame();ImGui_ImplSDL2_NewFrame();ImGui::NewFrame();recomp_runtime_ui_render_imgui(ui);
+        if(const char* label=recomp_camera_indicator()) {
+            auto* layer=ImGui::GetForegroundDrawList();
+            layer->AddRectFilled({8,36},{108,62},IM_COL32(0,0,0,200),5);
+            layer->AddText({16,41},IM_COL32_WHITE,label);
+        }
         ImGui::Render();ImGui_ImplSDLRenderer2_RenderDrawData(ImGui::GetDrawData(),renderer.get());
 #endif
         review.renderer_name=renderer_info.name;review.lcd_gpu_draws=lcd.draws();review.lcd_upload_bytes=lcd.upload_bytes();
