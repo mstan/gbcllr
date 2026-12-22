@@ -1329,9 +1329,14 @@ struct OracleNativeMods::Impl {
   return {left,top,scene_left,scene_right,scene_top,scene_bottom,native_center};
  }
  ModView render(ModContext& c,std::span<const uint32_t> native) {
-  ModView out;out.width=width;out.expanded=world.mode&&s.valid&&(width>160||zoom!=100);
-  pixels.assign(size_t(width)*(16+field_height),0xff000000u);opaque.assign(pixels.size(),0);priority.assign(pixels.size(),0);
-  auto view=camera();int center=int(width-160)/2,rw=s.room_width,rh=s.room_height;
+  ModView out;out.expanded=world.mode&&s.valid&&(width>160||zoom!=100);
+  // A cutscene can take control after viewport selection, before this render.
+  // Only the expanded field needs the zoomed world buffer. Native scenes
+  // keep the unzoomed canvas and all 144 rows, including the transition frame.
+  out.width=out.expanded?width:base_width;
+  pixels.assign(size_t(out.width)*(out.expanded?16+field_height:out.height),0xff000000u);
+  opaque.assign(pixels.size(),0);priority.assign(pixels.size(),0);
+  auto view=camera();int center=int(out.width-160)/2,rw=s.room_width,rh=s.room_height;
   int left=view.left,top=view.top,scene_left=view.lo,scene_right=view.hi,scene_top=view.above,scene_bottom=view.below;
   copy_native_center=!out.expanded||(view.native_center&&field_height==128);
   fade_palette=world.mode==4?c.ppu:nullptr;
@@ -1369,7 +1374,7 @@ struct OracleNativeMods::Impl {
     if(left+int(x)<scene_left||left+int(x)>=scene_right||top+int(y)-16<scene_top||top+int(y)-16>=scene_bottom)pixels[size_t(y)*width+x]=0xff000000u;
    for(unsigned y=0;y<16;++y)std::fill_n(pixels.data()+size_t(y)*width,width,native[y*160]);
   }
-  for(unsigned y=0;y<(copy_native_center?144u:16u);++y)std::copy_n(native.data()+y*160,160,pixels.data()+size_t(y)*width+center);
+  for(unsigned y=0;y<(copy_native_center?144u:16u);++y)std::copy_n(native.data()+y*160,160,pixels.data()+size_t(y)*out.width+center);
   // World pixels and screen-space UI use independent transforms. For wider
   // views keep two samples per logical pixel so none of the source rows
   // disappear at half scale. A closer view crops around the active player.
