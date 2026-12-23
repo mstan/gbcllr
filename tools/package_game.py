@@ -88,6 +88,13 @@ def copy_engine_licences(engine, licenses):
             shutil.copyfile(source, licenses / (folder.parent.name + '-LICENSES-' + source.name))
 
 
+def copy_launcher_file(manifest, root):
+    """Ship the title's optional RecompLauncher setup file beside the program."""
+    source = Path(manifest).resolve().parent / 'recomplauncher.json'
+    if source.is_file():
+        shutil.copyfile(source, root / source.name)
+
+
 def package(args):
     if args.execution != 'HLE':
         raise ValueError('Player packages use the HLE build selection')
@@ -158,6 +165,7 @@ def package(args):
         'This package contains no cartridge, boot ROM, saves or personal settings.\n'
         'Mods and input settings are available in the launcher.\n'
         'Save states belong to this build; native in-game saves remain supported.\n', encoding='utf-8')
+    copy_launcher_file(args.manifest, root)
     # Catch accidental source paths before archiving.
     private_paths = [str(path) for path in [title.ENGINE, build_dir, args.manifest.resolve().parent, *inputs.values()]]
     needles = {spelling.encode(encoding) for path in private_paths for spelling in (path, path.replace('\\', '/'))

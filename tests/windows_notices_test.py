@@ -81,6 +81,21 @@ class EngineLicences(unittest.TestCase):
                 package_game.copy_engine_licences(engine, licences)
 
 
+class LauncherFile(unittest.TestCase):
+    def test_title_file_is_optional_and_copied_unchanged(self):
+        import package_game
+        with tempfile.TemporaryDirectory() as folder:
+            title, root = Path(folder) / 'title', Path(folder) / 'package'
+            title.mkdir()
+            root.mkdir()
+            package_game.copy_launcher_file(title / 'games.json', root)  # None: nothing added.
+            self.assertEqual(list(root.iterdir()), [])
+            data = '{"name": "Pokémon"}\n'.encode('utf-8')
+            (title / 'recomplauncher.json').write_bytes(data)
+            package_game.copy_launcher_file(title / 'games.json', root)
+            self.assertEqual((root / 'recomplauncher.json').read_bytes(), data)
+
+
 @unittest.skipUnless(GCC.is_file(), 'MSYS2 MinGW toolchain required')
 class StageGate(unittest.TestCase):
     def stage(self, files):
