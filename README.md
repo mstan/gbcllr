@@ -85,7 +85,8 @@ python gbcllr/tools/package_game.py --manifest games.json --rom red=/owned/red.g
 The packager builds optimized output itself and refuses quick or instrumented
 release trees. It includes the app, runtime dependencies, licensed presentation
 assets and mod plans, with no cartridge, firmware, saves or machine-local launch
-configuration. `--review` stages an optimized candidate directory without
+configuration. A `recomplauncher.json` beside the title's `games.json` is copied
+to the top of the package. `--review` stages an optimized candidate directory without
 creating a release ZIP. `--allow-different-engine` permits a prepared engine
 development review; production packages still require the exact default-history pin.
 
