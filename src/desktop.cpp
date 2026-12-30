@@ -591,6 +591,9 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
             audio.reset();
         } else if(!paused&&!review.hold) {
             solo->mod_coop_shared_world(c.coop_shared&&c.coop_view==0);
+#if GBCLLR_VISUAL_REMIX
+            solo->keep_video_lines(remix!=nullptr);
+#endif
             solo->run_frame(gbcllr::LogicalInput{buttons,virtual_buttons},gbcllr::LogicalInput{partner_buttons,partner_virtual});++tick;snapshot();
             auto samples=solo->take_audio();play_audio(samples);if(qa)frame_pcm=std::move(samples);
         }
@@ -605,7 +608,8 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
             // The machine's video state describes only its own raster.
             const bool raster=view.pixels.data()==solo->pixels().data();
             gbcllr::VideoState video;if(raster)video=solo->video_state();
-            auto remixed=remix->present(view.pixels,view.width,view.height,raster?&video:nullptr);
+            auto remixed=remix->present(view.pixels,view.width,view.height,raster?&video:nullptr,
+                raster?solo->video_lines():std::span<const gbcllr::VideoState>());
             if(!remix->active()){remix.reset();notice("Visual Remix disabled after GPU device loss. Running normally.");}
             else if(!remixed.pixels.empty()){shown.width=remixed.width;shown.height=remixed.height;shown.pixels=remixed.pixels;}
         }

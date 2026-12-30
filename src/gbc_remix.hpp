@@ -39,10 +39,13 @@ public:
     Remix& operator=(const Remix&)=delete;
     // One finished ARGB8888 picture at present time. The input is never
     // modified. `video` is the machine's read-only video state, or null when
-    // the picture was not drawn by that machine. Sprites and layers are listed
+    // the picture was not drawn by that machine. `lines` is its
+    // Machine::video_lines(), when kept: each line is then redrawn from the
+    // state it was drawn with, not from the one at present time. Sprites and layers are listed
     // only for a native 160x144 picture, and only the parts the adapter can
     // reproduce exactly from that state; everything else is a plain frame.
-    Output present(std::span<const uint32_t> pixels,unsigned width,unsigned height,const VideoState* video);
+    Output present(std::span<const uint32_t> pixels,unsigned width,unsigned height,const VideoState* video,
+        std::span<const VideoState> lines={});
     // False once the core lost its GPU device. Play continues without it.
     bool active() const noexcept;
 private:

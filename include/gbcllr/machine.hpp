@@ -146,6 +146,15 @@ public:
     NativeSgbView sgb_view() const;
 #if GBCLLR_VISUAL_REMIX
     VideoState video_state() const; // Read-only; see VideoState.
+    // Keep a copy of the video state from the start of every scanline, so a
+    // picture drawn over many instructions can be described after the fact.
+    // Off by default. Host memory only: never serialized, and the guest and
+    // the renderer run exactly as without it.
+    void keep_video_lines(bool keep);
+    // The copies behind pixels(): entry N is the start of line N, which is also
+    // the end of line N-1; 145 entries, or empty while not kept. Entries not
+    // reached yet have an empty vram. Valid until this machine next runs.
+    std::span<const VideoState> video_lines() const;
 #endif
     // Gen2 host presentation only: dimensions and raster caches are excluded
     // from machine/continuation state. The original full snapshot is retained.

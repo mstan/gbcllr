@@ -93,10 +93,14 @@ play.") instead of ignoring it.
   the frame border still apply. The LCD grid effect is skipped for a remixed
   picture, because it is drawn per game pixel.
 - For the native 160x144 picture drawn by the machine itself, the adapter also
-  lists what the picture is made of. It reads the machine's video memory and
-  registers through one read-only accessor (`Machine::video_state`), redraws the
-  frame with the renderer's whole-line rules, and lists only what that redraw
-  reproduces exactly:
+  lists what the picture is made of. Games change scroll, palettes, sprites and
+  tiles while a picture is drawn, and the engine presents a picture at a fixed
+  time that is often in the middle of the next one. So while a remix is active
+  the machine keeps a host copy of its video state from the start of every
+  line (`Machine::keep_video_lines`, `Machine::video_lines`), and the adapter
+  redraws each line with the renderer's whole-line rules from the state at that
+  line's end, its start, or the present one (`Machine::video_state`), whichever
+  gives the presented line. It lists only what that redraw reproduces exactly:
   - sprites (8x8 or 8x16) whose screen area matches the finished picture, each
     with its oriented pixels, palette, flips, the hardware priority flag and the
     pixel-only `hash64` the package format keys on. Sprites dropped by the ten
@@ -105,13 +109,15 @@ play.") instead of ignoring it.
     each drawn alone. Depth comes from the hardware order only and nothing is
     guessed to be a HUD.
 
-  A frame the state does not reproduce (a game that changes scroll, palettes or
-  LCDC in the middle of a frame, or a picture that is still being drawn) gets
-  only the sprites that still match, or no list at all. Widescreen and other
+  A sprite that is cut by the boundary between two pictures, or by a change in
+  the middle of it, is not listed, because half of it is not that sprite. A line
+  that changes in its middle gets no planes for that picture. Widescreen and other
   native enhancement views, Super Game Boy colors and borders, and any picture
   of another size are passed as a plain frame with no list.
-- The renderer is not changed and no observer is installed, so the diagnostics
-  frame observer and the native enhancement hooks are untouched.
+- The renderer is not changed. The line copies use the existing line callback:
+  a native enhancement keeps its own and passes the line on, and without one
+  the callback is set only while a remix is active. They are host memory, never
+  part of a state. The diagnostics frame observer is untouched.
 
 ## Limits and safety
 
@@ -139,7 +145,8 @@ Built with the option and `BUILD_TESTING`:
   Sprite list and planes against the machine's own picture on DMG hardware and
   on Color hardware in compatibility mode, a hand made color mode state checked
   against a second drawing, the line limit, state that no longer matches the
-  picture, other picture sizes, an untouched machine and frame observer, device
+  picture, a picture that changes on the way down, kept line states against a
+  machine without them, other picture sizes, an untouched machine and frame observer, device
   loss.
 - `visual-remix-stub-contract`: the default link. Notice path and untouched
   version text.

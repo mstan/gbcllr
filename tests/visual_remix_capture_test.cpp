@@ -179,6 +179,52 @@ void color_mode_scene(remix::Remix& remix,const std::vector<unsigned>& colors) {
     remix.present(picture,160,144,&video);
     check(core.sprites.size()==3&&!sprite_at(20,40)&&sprite_at(62,74)&&core.layers.empty()&&core.layers_null,"a sprite the picture does not show was listed");
 }
+
+// A picture whose scroll, colors and sprites change on the way down, as games
+// do with a status bar. The present-time state is already another picture.
+void split_scene(remix::Remix& remix) {
+    ColorScene top,bottom,later;
+    top.scx=5;bottom.scx=77;later.scx=130;
+    bottom.background[9]^=0x00333333u;
+    // The first entry is used again below the split.
+    bottom.oam[0]=110;bottom.oam[1]=40;
+    for(auto& byte:later.oam)byte=0;
+    top.lcdc=bottom.lcdc=0x92; // Objects always in front.
+    const unsigned split=60;
+    auto picture=top.paint();const auto low=bottom.paint();
+    std::copy(low.begin()+split*160,low.end(),picture.begin()+split*160);
+    std::vector<VideoState> lines;
+    // Entry N is the start of line N. The game writes after line 59 began.
+    for(unsigned line=0;line<=144;++line)lines.push_back(line<split?top.state():bottom.state());
+    const auto now=later.state();
+    remix.present(picture,160,144,&now);
+    check(core.sprites.empty()&&core.layers.empty(),"a split picture was described from the present state");
+    remix.present(picture,160,144,&now,lines);
+    check(core.sprites.size()==5,"split sprite count "+std::to_string(core.sprites.size()));
+    check(sprite_at(20,40)&&sprite_at(32,94)&&sprite_at(62,74)&&sprite_at(132,104)&&sprite_at(82,24),"split sprite positions");
+    for(const auto& record:core.sprites)sprite_matches_picture(record,picture,"split");
+    layers_rebuild_picture(picture,"split");
+    check(core.layers[0].layer.scroll_x==5,"split scroll");
+    // A sprite across the split whose entry differs on its two halves.
+    top.oam[4]=uint8_t(split+16-4);top.oam[5]=70;bottom.oam[4]=top.oam[4];bottom.oam[5]=71;
+    picture=top.paint();const auto moved=bottom.paint();
+    std::copy(moved.begin()+split*160,moved.end(),picture.begin()+split*160);
+    lines.clear();for(unsigned line=0;line<=144;++line)lines.push_back(line<split?top.state():bottom.state());
+    remix.present(picture,160,144,&now,lines);
+    check(core.sprites.size()==4&&!sprite_at(62,56)&&!sprite_at(63,56),"half a sprite was listed as a whole one");
+    layers_rebuild_picture(picture,"torn sprite");
+    // The same sprite in another slot on the two halves is one sprite.
+    bottom.oam[5]=70;for(unsigned i=0;i<4;++i)std::swap(bottom.oam[4+i],bottom.oam[20+i]);
+    picture=top.paint();{ColorScene plain=bottom;for(unsigned i=0;i<4;++i)std::swap(plain.oam[4+i],plain.oam[20+i]);const auto same=plain.paint();
+        std::copy(same.begin()+split*160,same.end(),picture.begin()+split*160);}
+    lines.clear();for(unsigned line=0;line<=144;++line)lines.push_back(line<split?top.state():bottom.state());
+    remix.present(picture,160,144,&now,lines);
+    check(core.sprites.size()==5&&sprite_at(62,56),"a sprite in another slot was dropped");
+    // Lines not reached yet have no state; the present one is used.
+    std::vector<VideoState> none(145);auto whole=later.paint();
+    remix.present(whole,160,144,&now,none);
+    check(core.sprites.empty()&&core.layers.size()==3,"empty line states");
+}
 }
 
 int main(){try{
@@ -266,6 +312,31 @@ int main(){try{
         check(!sprite_at(90,20)&&!sprite_at(0,20)&&core.layers.empty(),"a moved sprite was listed before the picture showed it");
     }
 
+    // With the lines kept, a state that moved on does not matter: the picture
+    // is described from what it was drawn with. The machine runs the same.
+    {
+        Fixture plain(false),keeping(false);
+        for(auto* fixture:{&plain,&keeping}) {
+            if(fixture==&keeping)fixture->machine->keep_video_lines(true);
+            fixture->objects({{56,28,2,0x00},{80,100,2,0x70},{159,60,2,0}});
+            fixture->poke(0xff4a,100);fixture->poke(0xff4b,7+88);fixture->show(0xb3|0x40);
+        }
+        check(plain.machine->video_lines().empty()&&keeping.machine->video_lines().size()==145,"line states kept without being asked");
+        check(plain.machine->snapshot()==keeping.machine->snapshot()&&plain.machine->digest()==keeping.machine->digest(),"keeping line states changed the machine");
+        const auto shown=keeping.machine->pixels();const std::vector<uint32_t> was(shown.begin(),shown.end());
+        check(std::equal(was.begin(),was.end(),plain.machine->pixels().begin()),"keeping line states changed the picture");
+        std::vector<uint8_t> gone(160);
+        keeping.poke(0xff43,9);keeping.poke(0xff47,0x1b);keeping.poke(0xff40,0);keeping.machine->debug_write(0xfe00,gone);
+        auto now=keeping.machine->video_state();
+        remix->present(was,160,144,&now,keeping.machine->video_lines());
+        check(core.sprites.size()==3&&sprite_at(20,40)&&sprite_at(92,64)&&sprite_at(52,143),"kept lines: "+std::to_string(core.sprites.size())+" sprites");
+        for(const auto& record:core.sprites)sprite_matches_picture(record,was,"kept lines");
+        layers_rebuild_picture(was,"kept lines");
+        keeping.machine->keep_video_lines(false);
+        check(keeping.machine->video_lines().empty(),"line states kept after being turned off");
+        keeping.machine->run_frame();
+    }
+
     // Other picture sizes and pictures the machine did not draw get no list.
     std::vector<uint32_t> wide(320*144,0xff102030u);
     remix->present(wide,320,144,&video);
@@ -290,6 +361,7 @@ int main(){try{
     check(core.layers[0].layer.scroll_x==5,"compatibility scroll");
 
     color_mode_scene(*remix,colors);
+    split_scene(*remix);
     picture=cgb.machine->pixels();present(*remix,*cgb.machine);
 
     // An existing frame observer keeps its binding and its calls.
@@ -327,6 +399,6 @@ int main(){try{
 
     char text[64]="untouched";
     check(std::string(remix::format_build_version("1.2.3",text,sizeof text))=="1.2.3+spy-core","version tag with a core");
-    std::cout<<"visual remix capture: sprites, layers, limits, stale state, sizes, color, observer, input, device loss pass\n";
+    std::cout<<"visual remix capture: sprites, layers, limits, stale state, line states, sizes, color, observer, input, device loss pass\n";
     return 0;
 }catch(const std::exception& e){std::cout<<"FAIL "<<e.what()<<'\n';return 1;}}
