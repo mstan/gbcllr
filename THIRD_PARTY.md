@@ -31,6 +31,11 @@ Exact identities and imported paths are in `donors.lock.json`.
   policy; host audio clock bridging and resampling; and presentation
   geometry, frame pacing, SDL2 texture upload/copy and PNG capture. Game Boy
   joypad translation, APU synthesis, palettes and LCD effects stay in gbcllr.
+- recomp-remix-api, a pinned Git submodule under
+  `external/shared-cores/recomp-remix-api`, under its MIT `LICENSE`. Only a
+  build with `GBCLLR_VISUAL_REMIX=ON` uses it: the interface header and the
+  stub or sample core for the optional Visual Remix adapter
+  (`docs/VISUAL_REMIX.md`). No other build needs the checkout.
 - Xtreme 2's native adapter and map reader adapt Matthew Stanley's authored
   `mmx2_adaptive.c` and `mmx2_map.h` from `mstan/MegamanXtreme2Recompiled`
   revision `e4649e231cc239a0f220f8afe0ae996916e0c6cf` into per-machine C++

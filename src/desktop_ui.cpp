@@ -183,6 +183,7 @@ void DesktopConfig::load() {
             else if(key=="skip_launcher")skip_launcher=n!=0;
             else if(key=="shortcuts")shortcuts=n!=0;
             else if(key=="diagnostics")diagnostics=n!=0;
+            else if(key=="visual_remix"){visual_remix=n!=0;visual_remix_saved=true;}
             else if(key=="adaptive_view"){adaptive=n!=0;mod_enabled_saved=true;}
             else if(key=="colorization"){colorization=n!=0;mod_color_saved=true;}
             else if(key=="weapon_cycle"){weapon_cycle=n!=0;mod_weapon_cycle_saved=true;}
@@ -242,6 +243,7 @@ void DesktopConfig::persist() const {
         <<"\ngift_enabled "<<gift_enabled<<"\ngift_choice "<<gift_choice
         <<"\nextended_content "<<extended_content<<"\nexpanded_encounters "<<expanded_encounters
         <<"\nhide_closed_rooms "<<hide_closed_rooms<<"\nsmooth_gameplay "<<smooth_gameplay<<"\nweapon_cycle "<<weapon_cycle<<"\nno_flicker "<<no_flicker<<'\n';
+    if(remix_package)out<<"visual_remix "<<visual_remix<<'\n'; // The Mods toggle of an installed package only.
     auto text=out.str();gbcllr::write_file_atomic(profile/"desktop.cfg",{reinterpret_cast<const uint8_t*>(text.data()),text.size()});
 }
 std::string desktop_title(const std::string& sha) {
@@ -377,7 +379,13 @@ void bind_package(DesktopConfig& c,const std::string& identity) {
     const auto* declared_title=gbcllr::title_variant(identity);
     c.bundled_package=declared_title&&!declared_title->mod_package.empty()
         ?assets/declared_title->mod_package:std::filesystem::path{};
-    c.package.reset();c.dx_package.reset();
+    c.package.reset();c.dx_package.reset();c.remix_package.reset();
+    if(auto remix=c.package_profile/desktop_remix_folder/desktop_remix_manifest;std::filesystem::exists(remix)) {
+        auto package=gbcllr::read_mod_package(remix,identity);
+        if(package.feature.plugin!=desktop_remix_plugin)throw std::runtime_error("The installed Visual Remix package names another plugin.");
+        if(!c.visual_remix_saved)c.visual_remix=package.default_enabled;
+        c.remix_package=std::move(package);
+    }
     if((declared_title&&!declared_title->dx_mod_package.empty())||megaman) {
         auto dx_path=c.package_profile/"native-dx-package.gbmod";
         if(!std::filesystem::exists(dx_path))dx_path=declared_title&&!declared_title->dx_mod_package.empty()
@@ -456,6 +464,7 @@ void desktop_stage_cartridge(DesktopConfig& c,const std::filesystem::path& path,
         auto selected=c;
         bind_package(selected,identity);
         c.package=std::move(selected.package);c.dx_package=std::move(selected.dx_package);
+        c.remix_package=std::move(selected.remix_package);c.visual_remix=selected.visual_remix;
         c.bundled_package=std::move(selected.bundled_package);c.package_identity=identity;
         c.package_profile=std::move(selected.package_profile);
     }
@@ -464,7 +473,15 @@ void desktop_stage_cartridge(DesktopConfig& c,const std::filesystem::path& path,
     catch(const std::exception&){} // Recorded; Play checks desktop_require_native_data.
     c.rom=desktop_path_utf8(std::filesystem::absolute(path));
 }
+std::filesystem::path desktop_visual_remix_root(const DesktopConfig& c) {
+    return c.remix_package&&c.visual_remix?c.package_profile/desktop_remix_folder:std::filesystem::path{};
+}
 void desktop_require_native_data(const DesktopConfig& c) {
+#if !GBCLLR_VISUAL_REMIX
+    // An enabled package is refused, never silently ignored.
+    if(!desktop_visual_remix_root(c).empty())
+        throw std::runtime_error("This application does not include Visual Remix. Turn the mod off to play.");
+#endif
     gbcllr::require_native_data(c.package_identity,selected_features(c));
 }
 gbcllr::Model desktop_boot_model(const DesktopBootContext& context,std::string_view identity,

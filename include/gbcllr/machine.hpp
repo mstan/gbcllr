@@ -55,6 +55,18 @@ struct SerialPort {
     uint8_t shifted_bits;
 };
 struct SerialClock { bool accepted, data_out; };
+#if GBCLLR_VISUAL_REMIX
+// Host presentation only (Visual Remix). Physical video backing storage at the
+// current instruction boundary. Building it never executes, synchronizes or
+// changes the guest, and nothing here is serialized. The spans are borrowed
+// and stay valid until this machine next runs or restores.
+struct VideoState {
+    std::span<const uint8_t> vram,oam;
+    std::span<const uint32_t> background_colors,object_colors; // 8 palettes of 4 host colors
+    uint8_t lcdc=0,scx=0,scy=0,wx=0,wy=0,bgp=0,obp0=0,obp1=0;
+    bool color_hardware=false,color_mode=false,index_priority=false;
+};
+#endif
 struct FrameObservation {
     LogicalInput player1,player2;
     uint64_t generation=0; // Host restore generation; never serialized.
@@ -132,6 +144,18 @@ public:
     void mod_coop_shared_world(bool enabled); // Common gameplay policy, sampled before simulation.
     ModView mod_view();
     NativeSgbView sgb_view() const;
+#if GBCLLR_VISUAL_REMIX
+    VideoState video_state() const; // Read-only; see VideoState.
+    // Keep a copy of the video state from the start of every scanline, so a
+    // picture drawn over many instructions can be described after the fact.
+    // Off by default. Host memory only: never serialized, and the guest and
+    // the renderer run exactly as without it.
+    void keep_video_lines(bool keep);
+    // The copies behind pixels(): entry N is the start of line N, which is also
+    // the end of line N-1; 145 entries, or empty while not kept. Entries not
+    // reached yet have an empty vram. Valid until this machine next runs.
+    std::span<const VideoState> video_lines() const;
+#endif
     // Gen2 host presentation only: dimensions and raster caches are excluded
     // from machine/continuation state. The original full snapshot is retained.
     ModView gen2_presentation_view(unsigned width,unsigned height);

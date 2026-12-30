@@ -158,8 +158,51 @@ struct Machine::Impl {
         auto& m=self(gb);auto context=m.mod_context();context.owner=m.oracle_owner;
         return m.mods.oracle_cpu_read(context,address,value,std::span<uint16_t,6>(gb->registers));
     }
+#if GBCLLR_VISUAL_REMIX
+    // Host copies for Machine::video_lines(). Lines share video memory copies
+    // while it does not change.
+    struct VideoLine {
+        std::shared_ptr<const std::vector<uint8_t>> vram;
+        std::array<uint8_t,160> oam{};
+        std::array<uint32_t,32> background{},object{};
+        VideoState state;
+    };
+    struct VideoLines {
+        std::array<VideoLine,145> current,completed;
+        std::shared_ptr<const std::vector<uint8_t>> vram;
+        std::array<VideoState,145> view;
+    };
+    std::unique_ptr<VideoLines> video_lines;
+    VideoState video_state() const {
+        VideoState v;
+        v.vram={gb.vram,size_t(gb.vram_size)};v.oam={gb.oam,size_t(160)};
+        v.background_colors={gb.background_palettes_rgb,size_t(32)};v.object_colors={gb.object_palettes_rgb,size_t(32)};
+        v.lcdc=gb.io_registers[GB_IO_LCDC];v.scx=gb.io_registers[GB_IO_SCX];v.scy=gb.io_registers[GB_IO_SCY];
+        v.wx=gb.io_registers[GB_IO_WX];v.wy=gb.io_registers[GB_IO_WY];v.bgp=gb.io_registers[GB_IO_BGP];
+        v.obp0=gb.io_registers[GB_IO_OBP0];v.obp1=gb.io_registers[GB_IO_OBP1];
+        v.color_hardware=GB_is_cgb(&gb);v.color_mode=gb.cgb_mode;v.index_priority=gb.object_priority==GB_OBJECT_PRIORITY_INDEX;
+        return v;
+    }
+    void keep_video_line(unsigned line) {
+        auto& kept=*video_lines;
+        if(line>=kept.current.size())return;
+        auto& at=kept.current[line];at.state=video_state();
+        const auto& vram=at.state.vram;
+        if(!kept.vram||!std::equal(vram.begin(),vram.end(),kept.vram->begin(),kept.vram->end()))
+            kept.vram=std::make_shared<const std::vector<uint8_t>>(vram.begin(),vram.end());
+        at.vram=kept.vram;
+        std::copy(at.state.oam.begin(),at.state.oam.end(),at.oam.begin());
+        std::copy(at.state.background_colors.begin(),at.state.background_colors.end(),at.background.begin());
+        std::copy(at.state.object_colors.begin(),at.state.object_colors.end(),at.object.begin());
+        if(line==144)kept.completed=kept.current; // completed_screen is latched right after.
+    }
+    static void video_line(GB_gameboy_t* gb,uint8_t line) {self(gb).keep_video_line(line);}
+#endif
     static void mod_line(GB_gameboy_t* gb,uint8_t line) {
         auto& m=self(gb);
+#if GBCLLR_VISUAL_REMIX
+        if(m.video_lines)m.keep_video_line(line);
+#endif
 #if GBCLLR_OBSERVED_DISPLAY
         if(line&&(line>144||!m.mods.observes_scanlines()))return;
 #else
@@ -872,6 +915,25 @@ ModView Machine::mod_view() {if(!impl_->mods.active())return {160,false,pixels()
 ModView Machine::gen2_presentation_view(unsigned width,unsigned height) {auto context=impl_->mod_context();return impl_->mods.render_host_gen2(context,pixels(),width,height);}
 ModView Machine::coop_presentation_view(unsigned width,unsigned height,int menu_actor) {auto context=impl_->mod_context();return impl_->mods.render_host_coop(context,pixels(),width,height,menu_actor);}
 NativeSgbView Machine::sgb_view() const {if(impl_->sgb)return impl_->sgb->view();NativeSgbView v;v.supported=impl_->rom[0x146]==3;return v;}
+#if GBCLLR_VISUAL_REMIX
+VideoState Machine::video_state() const {return impl_->video_state();}
+void Machine::keep_video_lines(bool keep) {
+    if(keep==(impl_->video_lines!=nullptr))return;
+    if(keep)impl_->video_lines=std::make_unique<Impl::VideoLines>();else impl_->video_lines.reset();
+    // A native enhancement owns the line callback and passes the lines on.
+    if(!impl_->mods.active())GB_set_lcd_line_callback(&impl_->gb,keep?Impl::video_line:nullptr);
+}
+std::span<const VideoState> Machine::video_lines() const {
+    if(!impl_->video_lines)return {};
+    auto& kept=*impl_->video_lines;const auto& lines=impl_->completed_valid?kept.completed:kept.current;
+    for(size_t i=0;i<lines.size();++i) {
+        auto& v=kept.view[i];v=lines[i].state;
+        v.vram=lines[i].vram?std::span<const uint8_t>(*lines[i].vram):std::span<const uint8_t>();
+        v.oam=lines[i].oam;v.background_colors=lines[i].background;v.object_colors=lines[i].object;
+    }
+    return kept.view;
+}
+#endif
 std::vector<int16_t> Machine::take_audio() {
 #if GBCLLR_FRAME_AUDIO
     GB_apu_frame_finish(&impl_->gb);

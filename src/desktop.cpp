@@ -1,5 +1,8 @@
 #include "desktop_ui.hpp"
 #include "desktop_lcd.hpp"
+#if GBCLLR_VISUAL_REMIX
+#include "gbc_remix.hpp"
+#endif
 #include <gbcllr/diagnostics.hpp>
 #include <gbcllr/execution_report.hpp>
 #ifdef RECOMP_LAUNCHER
@@ -435,6 +438,16 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
     std::string diagnostic_status=diagnostics.status();
     if(!diagnostics.recording()&&c.diagnostics)notice(diagnostic_status);
     if(!c.startup_notice.empty())notice(std::exchange(c.startup_notice,{}));
+#if GBCLLR_VISUAL_REMIX
+    // Offline play only, and only for an installed package the player enabled
+    // in Mods. Declared last so its context is destroyed before every picture
+    // and machine buffer it reads. Without a package this stays null.
+    std::unique_ptr<gbcllr::remix::Remix> remix;
+    if(solo)if(auto root=desktop_visual_remix_root(c);!root.empty()) {
+        std::string error;remix=gbcllr::remix::Remix::create(root,solo->rom_identity(),title,&error);
+        if(!remix)notice("Visual Remix is off: "+error);
+    }
+#endif
     while(running) {
         auto status=diagnostics.status();if(status!=diagnostic_status){diagnostic_status=status;notice(status);}
         auto previous_tick=tick;
@@ -578,6 +591,9 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
             audio.reset();
         } else if(!paused&&!review.hold) {
             solo->mod_coop_shared_world(c.coop_shared&&c.coop_view==0);
+#if GBCLLR_VISUAL_REMIX
+            solo->keep_video_lines(remix!=nullptr);
+#endif
             solo->run_frame(gbcllr::LogicalInput{buttons,virtual_buttons},gbcllr::LogicalInput{partner_buttons,partner_virtual});++tick;snapshot();
             auto samples=solo->take_audio();play_audio(samples);if(qa)frame_pcm=std::move(samples);
         }
@@ -586,6 +602,21 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
         bool classic=c.sgb_border&&sgb.border_ready;
         if(classic){view.width=160;view.height=144;view.expanded=false;view.pixels=solo->pixels();}
         if(c.sgb_colors)view=presentation_transform.cartridge_sgb_colors(view,sgb);
+        auto shown=view; // The picture the screen effects sample; geometry stays with view.
+#if GBCLLR_VISUAL_REMIX
+        if(remix) {
+            // The machine's video state describes only its own raster.
+            const bool raster=view.pixels.data()==solo->pixels().data();
+            gbcllr::VideoState video;if(raster)video=solo->video_state();
+            auto remixed=remix->present(view.pixels,view.width,view.height,raster?&video:nullptr,
+                raster?solo->video_lines():std::span<const gbcllr::VideoState>());
+            if(!remix->active()){remix.reset();notice("Visual Remix disabled after GPU device loss. Running normally.");}
+            else if(!remixed.pixels.empty()){shown.width=remixed.width;shown.height=remixed.height;shown.pixels=remixed.pixels;}
+        }
+        const bool remixed_picture=shown.pixels.data()!=view.pixels.data();
+#else
+        constexpr bool remixed_picture=false;
+#endif
         const int canvas_width=classic?256:int(view.width),canvas_height=classic?224:int(view.height);
         // Shared geometry: rounded aspect fit, or whole-pixel multiples when
         // integer scaling is selected, inside the optional frame padding.
@@ -604,10 +635,11 @@ static int desktop_loop(gbcllr::Machine* solo,const DesktopNetStart* linked,
         }
         // Prepare colors once at source size. The owned shader performs the
         // destination sampling; failed/unsupported devices use the CPU service.
-        bool native_lcd=c.presentation.enabled&&c.presentation.effect==3&&lcd.available()&&dest.w<=4096&&dest.h<=4096;
+        // The LCD grid is drawn per game pixel, so a remixed picture skips it.
+        bool native_lcd=!remixed_picture&&c.presentation.enabled&&c.presentation.effect==3&&lcd.available()&&dest.w<=4096&&dest.h<=4096;
         auto settings=c.presentation;
-        if(native_lcd)settings.effect=0;
-        auto presented=presentation_transform.apply(view,settings,unsigned(dest.w),unsigned(dest.h));
+        if(native_lcd||(remixed_picture&&settings.effect==3))settings.effect=0;
+        auto presented=presentation_transform.apply(shown,settings,unsigned(dest.w),unsigned(dest.h));
         auto upload_picture=[&] {
             if(!rp_sdl2_prepare_source(picture.get(),presented.width,presented.height,0,nullptr,nullptr)||
                !rp_sdl2_upload(picture.get(),presented.pixels.data(),int(presented.width)*4))throw std::runtime_error(SDL_GetError());
