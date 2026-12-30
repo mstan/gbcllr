@@ -45,11 +45,28 @@ const char* dx_author(DesktopConfig& c){return c.dx_package->author.empty()?"See
 bool custom(DesktopConfig& c){for(auto n:widths)if(n==c.view_width)return false;return true;}
 int game_packages(DesktopConfig& c){return int(bool(c.package))+int(bool(c.dx_package));}
 int game_features(void* p){auto& c=config(p);return (c.package?(megaman(c)?4:xtreme2(c)?4:extended(c)?3:(gen2(c)||sml2(c))?2:1):0)+int(bool(c.dx_package));}
-int count(void* p){return game_packages(config(p))+2+config(p).sgb_supported;}
-int feature_count(void* p){return game_features(p)+2+config(p).sgb_supported;}
+// An installed Visual Remix package is listed after the built-in entries.
+bool remix_identity(DesktopConfig& c,const char* p,const char* f){return c.remix_package&&p&&f&&c.remix_package->id==p&&!std::strcmp(f,desktop_remix_feature);}
+const char* remix_status(DesktopConfig& c) {
+#if GBCLLR_VISUAL_REMIX
+ return c.visual_remix?"Enabled on next start; offline play only":"Disabled";
+#else
+ return c.visual_remix?"Not included in this application; turn off to play":"Not included in this application";
+#endif
+}
+int base_count(void* p){return game_packages(config(p))+2+config(p).sgb_supported;}
+int base_feature_count(void* p){return game_features(p)+2+config(p).sgb_supported;}
+int count(void* p){return base_count(p)+int(bool(config(p).remix_package));}
+int feature_count(void* p){return base_feature_count(p)+int(bool(config(p).remix_package));}
 int package_get(void* p,int i,RecompLauncherCModPackage* out) {
  auto& c=config(p);if(!out||i<0||i>=count(p))return 0;*out={};
- if(i==count(p)-1){
+ if(i==base_count(p)){
+  copy(out->id,c.remix_package->id);copy(out->version,c.remix_package->version);copy(out->name,"Visual Remix");
+  copy(out->author,c.remix_package->author.empty()?"Package author not stated":c.remix_package->author);
+  copy(out->description,c.remix_package->description.empty()?"Data-only picture remix. Changes the finished picture only; saves and game logic are untouched.":c.remix_package->description);
+  copy(out->status,remix_status(c));out->enabled=c.visual_remix;out->removable=1;return 1;
+ }
+ if(i==base_count(p)-1){
   copy(out->id,"gbcllr.diagnostics");copy(out->version,"1");copy(out->name,"Diagnostics and replay recording");copy(out->author,"gbcllr contributors");
   copy(out->description,"Bounded local input recordings and bug reports. Recording is enabled by default and remembered for this game.");
   copy(out->status,"Applies on next start");out->enabled=c.diagnostics;return 1;
@@ -77,7 +94,14 @@ int package_get(void* p,int i,RecompLauncherCModPackage* out) {
 }
 int feature_get(void* p,int i,RecompLauncherCModFeature* out) {
  auto& c=config(p);if(!out||i<0||i>=feature_count(p))return 0;*out={};
- if(i==feature_count(p)-1){
+ if(i==base_feature_count(p)){
+  copy(out->id,desktop_remix_feature);copy(out->package_id,c.remix_package->id);copy(out->package_version,c.remix_package->version);
+  copy(out->package_name,"Visual Remix");copy(out->name,"Visual Remix");copy(out->group,"Presentation");
+  copy(out->author,c.remix_package->author.empty()?"Package author not stated":c.remix_package->author);
+  copy(out->description,"Show the remixed picture from this data-only package. Presentation only; applies on next start and never in linked play.");
+  copy(out->status,remix_status(c));out->enabled=c.visual_remix;out->channel=RECOMP_MOD_CHANNEL_EXPERIMENTAL;return 1;
+ }
+ if(i==base_feature_count(p)-1){
   copy(out->id,"recording");copy(out->package_id,"gbcllr.diagnostics");copy(out->package_version,"1");copy(out->package_name,"Diagnostics and replay recording");
   copy(out->name,"Automatic recording");copy(out->group,"Diagnostics");copy(out->author,"gbcllr contributors");
   copy(out->description,"Keep bounded local input and checkpoint history for bug reports. No files are uploaded. Applies on next start.");
@@ -215,6 +239,7 @@ int choice_get(void* p,const char* package,const char* f,const char* option,int 
 }
 int enable(void* p,const char* package,const char* f,int enabled) {
  auto& c=config(p);
+ if(remix_identity(c,package,f)){c.visual_remix=enabled!=0;c.visual_remix_saved=true;return 1;}
  if(package&&f&&!std::strcmp(package,"gbcllr.diagnostics")&&!std::strcmp(f,"recording")){c.diagnostics=enabled!=0;return 1;}
  if(sgb_identity(c,package,f)){c.sgb_requested=enabled!=0;return 1;}
  if(presentation_identity(package,f)){c.presentation.enabled=enabled!=0;return 1;}
@@ -289,10 +314,51 @@ int prepare_with_progress(void* p,const char* image,int (*report)(void*,float,co
  }catch(const std::exception& e){c.mod_error=e.what();return 0;}
 }
 int commit_netplay(void* p,const char* image) {auto& c=config(p);try {desktop_stage_cartridge(c,std::filesystem::u8path(image?image:""));}catch(const std::exception& e){c.mod_error=e.what();return 0;}if(c.sgb_requested){c.mod_error="SGB compatibility sessions are available in offline play only. Disable SGB for the next start before linked play.";return 0;}if(extended(c)&&c.extended_content){c.mod_error="Extended content is not yet available for linked play.";return 0;}if(c.gift_enabled){c.mod_error="Native gifts are available in offline play only. Unqueue the gift before linked play.";return 0;}c.session_mods=xtreme2(c)&&c.coop_enabled;return 1;}
+// A Visual Remix package is a folder: the chosen manifest and, beside it,
+// remix.json with its data files. Only plain files are copied, within the
+// shared package limits, into a staging folder that is published whole.
+void install_remix(DesktopConfig& c,const std::filesystem::path& manifest,gbcllr::NativePackage package) {
+#if !GBCLLR_VISUAL_REMIX
+ (void)c;(void)manifest;(void)package;
+ throw std::runtime_error("This application does not include Visual Remix.");
+#else
+ namespace fs=std::filesystem;
+ const auto source=fs::absolute(manifest).parent_path();
+ if(!fs::is_regular_file(source/"remix.json"))throw std::runtime_error("A Visual Remix package needs remix.json beside its .gbmod file.");
+ const auto target=c.package_profile/desktop_remix_folder,staging=c.package_profile/(std::string(desktop_remix_folder)+".staging");
+ fs::create_directories(c.package_profile);fs::remove_all(staging);
+ struct Discard{const fs::path& path;~Discard(){std::error_code ignored;fs::remove_all(path,ignored);}} discard{staging};
+ fs::create_directories(staging);
+ unsigned entries=0;uintmax_t bytes=0;
+ for(fs::recursive_directory_iterator it(source),end;it!=end;++it) {
+  const auto status=it->symlink_status();const auto relative=it->path().lexically_relative(source);
+  if(++entries>4096)throw std::runtime_error("The Visual Remix package folder has too many files. Keep the package in its own folder.");
+  if(fs::is_directory(status)){fs::create_directories(staging/relative);continue;}
+  if(!fs::is_regular_file(status))throw std::runtime_error("A Visual Remix package may contain only plain files and folders.");
+  if(it->path().extension()==".gbmod")continue; // The validated manifest is rewritten below.
+  bytes+=it->file_size();
+  if(bytes>256u*1024u*1024u)throw std::runtime_error("The Visual Remix package folder is too large. Keep the package in its own folder.");
+  fs::copy_file(it->path(),staging/relative);
+ }
+ std::ostringstream text;text<<"gbcllr-native-package 1\nid "<<std::quoted(package.id)<<"\nversion "<<std::quoted(package.version)
+  <<"\ntarget "<<std::quoted(package.target)<<"\nplugin "<<std::quoted(package.feature.plugin)<<' '<<package.feature.abi
+  <<"\nview_width -1\ndefault_enabled "<<package.default_enabled<<'\n';
+ if(!package.author.empty())text<<"author "<<std::quoted(package.author)<<'\n';
+ if(!package.description.empty())text<<"description "<<std::quoted(package.description)<<'\n';
+ if(!package.source.empty())text<<"source "<<std::quoted(package.source)<<'\n';
+ auto data=text.str();gbcllr::write_file_atomic(staging/desktop_remix_manifest,{reinterpret_cast<const uint8_t*>(data.data()),data.size()});
+ fs::remove_all(target);fs::rename(staging,target);
+ // A newly installed package starts at its own default, like any other.
+ c.visual_remix=package.default_enabled;c.visual_remix_saved=false;c.remix_package=std::move(package);
+#endif
+}
 int install(void* p,const char* path) {
  auto& c=config(p);try {
-  if(!c.package||!path)throw std::runtime_error("Choose a native package for this cartridge.");
-  auto package=gbcllr::read_mod_package(path,c.package->target);
+  const std::string target=c.package?c.package->target:c.package_identity;
+  if(target.empty()||!path)throw std::runtime_error("Choose a native package for this cartridge.");
+  auto package=gbcllr::read_mod_package(path,target);
+  if(package.feature.plugin==desktop_remix_plugin){install_remix(c,std::filesystem::u8path(path),std::move(package));c.mod_error.clear();return 1;}
+  if(!c.package)throw std::runtime_error("Choose a native package for this cartridge.");
   std::array selected{package.feature};gbcllr::NativeMods verified(package.target,selected,c.color);
   std::ostringstream text;text<<"gbcllr-native-package 1\nid "<<std::quoted(package.id)<<"\nversion "<<std::quoted(package.version)
    <<"\ntarget "<<std::quoted(package.target)<<"\nplugin "<<std::quoted(package.feature.plugin)<<' '<<package.feature.abi
@@ -312,6 +378,10 @@ int install(void* p,const char* path) {
 }
 int remove(void* p,const char* id,const char* version) {
  auto& c=config(p);try {
+  if(c.remix_package&&id&&version&&c.remix_package->id==id&&c.remix_package->version==version){
+   if(!std::filesystem::remove_all(c.package_profile/desktop_remix_folder))throw std::runtime_error("Only an installed package can be removed.");
+   c.remix_package.reset();c.visual_remix=c.visual_remix_saved=false;c.mod_error.clear();return 1;
+  }
   if(c.dx_package&&id&&version&&c.dx_package->id==id&&c.dx_package->version==version){
    const auto* title=gbcllr::megaman_title_for_plugin(c.dx_package->feature.plugin);
    auto fallback=gbcllr::read_mod_package(c.bundled_package.parent_path()/(std::string(title->key)+"-dx.gbmod"),c.dx_package->target);

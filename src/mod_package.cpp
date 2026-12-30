@@ -80,6 +80,11 @@ NativePackage read_mod_package(const std::filesystem::path& path,std::string_vie
        (package.feature.no_flicker&&!megaman_title_for_plugin(package.feature.plugin))||
        (package.feature.view_width!=-1&&(package.feature.view_width<160||package.feature.view_width>4096)))
         throw std::runtime_error("unsupported native package feature contract");
+    // Visual Remix is presentation data only: it selects no machine feature.
+    if(package.feature.plugin=="gbcllr.visual_remix"&&(package.feature.view_width!=-1||package.feature.colorization||
+       !package.feature.asset_input.empty()||package.feature.gift||package.feature.expanded_encounters||
+       package.feature.weapon_cycle||package.feature.smooth_gameplay||package.feature.no_flicker))
+        throw std::runtime_error("a Visual Remix package cannot select machine features");
     return package;
 }
 }

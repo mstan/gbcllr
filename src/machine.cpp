@@ -872,6 +872,18 @@ ModView Machine::mod_view() {if(!impl_->mods.active())return {160,false,pixels()
 ModView Machine::gen2_presentation_view(unsigned width,unsigned height) {auto context=impl_->mod_context();return impl_->mods.render_host_gen2(context,pixels(),width,height);}
 ModView Machine::coop_presentation_view(unsigned width,unsigned height,int menu_actor) {auto context=impl_->mod_context();return impl_->mods.render_host_coop(context,pixels(),width,height,menu_actor);}
 NativeSgbView Machine::sgb_view() const {if(impl_->sgb)return impl_->sgb->view();NativeSgbView v;v.supported=impl_->rom[0x146]==3;return v;}
+#if GBCLLR_VISUAL_REMIX
+VideoState Machine::video_state() const {
+    const auto& gb=impl_->gb;VideoState v;
+    v.vram={gb.vram,size_t(gb.vram_size)};v.oam={gb.oam,size_t(160)};
+    v.background_colors={gb.background_palettes_rgb,size_t(32)};v.object_colors={gb.object_palettes_rgb,size_t(32)};
+    v.lcdc=gb.io_registers[GB_IO_LCDC];v.scx=gb.io_registers[GB_IO_SCX];v.scy=gb.io_registers[GB_IO_SCY];
+    v.wx=gb.io_registers[GB_IO_WX];v.wy=gb.io_registers[GB_IO_WY];v.bgp=gb.io_registers[GB_IO_BGP];
+    v.obp0=gb.io_registers[GB_IO_OBP0];v.obp1=gb.io_registers[GB_IO_OBP1];
+    v.color_hardware=GB_is_cgb(&gb);v.color_mode=gb.cgb_mode;v.index_priority=gb.object_priority==GB_OBJECT_PRIORITY_INDEX;
+    return v;
+}
+#endif
 std::vector<int16_t> Machine::take_audio() {
 #if GBCLLR_FRAME_AUDIO
     GB_apu_frame_finish(&impl_->gb);

@@ -164,6 +164,9 @@ Play preparation. A mod whose required data is unavailable is refused with a
 clear error; turning the mod off permits stock play. The same rule applies to
 starts without the launcher.
 
+An optional build can also show data-only Visual Remix packages, which change
+the finished picture only; see [docs/VISUAL_REMIX.md](docs/VISUAL_REMIX.md).
+
 Title variants in `games.json` may declare these fields:
 
 | Field | Meaning |

@@ -59,6 +59,10 @@ struct DesktopConfig {
     std::filesystem::path bundled_package;
     std::optional<gbcllr::NativePackage> package;
     std::optional<gbcllr::NativePackage> dx_package;
+    // Installed data-only Visual Remix package and the player's Mods choice.
+    // Host presentation only: never a machine feature, save or net identity.
+    std::optional<gbcllr::NativePackage> remix_package;
+    bool visual_remix=false,visual_remix_saved=false;
     bool adaptive=true,mod_enabled_saved=false,mod_width_saved=false,session_mods=true;
     bool colorization=false,mod_color_saved=false;
     bool weapon_cycle=false,mod_weapon_cycle_saved=false;
@@ -103,6 +107,15 @@ void desktop_stage_cartridge(DesktopConfig&,const std::filesystem::path&,bool pr
 // Refuses the selected mods with the preparation failure when they need data
 // that could not be prepared; stock play and other mods are never refused.
 void desktop_require_native_data(const DesktopConfig&);
+// Visual Remix (docs/VISUAL_REMIX.md). The package is a folder in the
+// cartridge profile: its manifest plus the remix data beside it.
+inline constexpr const char* desktop_remix_plugin="gbcllr.visual_remix";
+inline constexpr const char* desktop_remix_feature="visual-remix";
+inline constexpr const char* desktop_remix_folder="native-remix-package";
+inline constexpr const char* desktop_remix_manifest="package.gbmod";
+// Root of the installed remix package the player enabled, or empty. Linked
+// sessions never ask: a remix is not part of a network match.
+std::filesystem::path desktop_visual_remix_root(const DesktopConfig&);
 // Called on the owning machine, after Play selected the final cartridge/profile.
 void desktop_import_legacy_save(DesktopConfig&,gbcllr::Machine&,
     const std::filesystem::path& rom,const std::filesystem::path& save,std::span<const uint8_t> image);
