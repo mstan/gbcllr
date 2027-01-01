@@ -11,12 +11,12 @@ import sys
 from pathlib import Path
 import re
 import shutil
-import subprocess
 
 import title
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "external/shared-cores/recomp-platform-core"))
 from recomp_archive import write_zip
+from recomp_windows import stage_import_closure
 from windows_notices import stage_notices
 
 
@@ -27,21 +27,8 @@ def digest(path):
 def mingw_dependencies(executable, destination):
     tool = title.executable('objdump', 'objdump.exe')
     compiler = Path(title.executable('gcc', 'gcc.exe')).parent
-    pending = [executable]
-    copied = set()
-    while pending:
-        output = subprocess.check_output([tool, '-p', str(pending.pop())], text=True)
-        for name in re.findall(r'DLL Name:\s*(\S+)', output):
-            if name.lower() in copied:
-                continue
-            copied.add(name.lower())
-            local = compiler / name
-            if local.is_file():
-                target = destination / name
-                shutil.copy2(local, target)
-                pending.append(target)
-            elif not (Path(os.environ['WINDIR']) / 'System32' / name).is_file() and not name.lower().startswith(('api-ms-', 'ext-ms-')):
-                raise ValueError('Missing runtime dependency: ' + name)
+    stage_import_closure([executable], destination, tool, [compiler],
+                         system32=Path(os.environ['WINDIR']) / 'System32')
 
 
 # The engine's own third-party licence texts. Every listed text must exist:
