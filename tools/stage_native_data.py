@@ -9,8 +9,7 @@ import json
 import os
 import shutil
 import sys
-import urllib.request
-import zipfile
+import tempfile
 import platform
 from native_data_registry import KINDS
 
@@ -42,20 +41,20 @@ def stage(destination,kinds,target_system=None,target_arch=None):
         metadata=json.loads((ROOT/'tools/python-embed-windows.json').read_text(encoding='utf-8'))
         cache=Path(os.environ.get('XDG_CACHE_HOME',destination/'downloads'))/'gbcllr-tools';cache.mkdir(parents=True,exist_ok=True)
         archive=cache/Path(metadata['url']).name
-        if not archive.is_file() or hashlib.sha256(archive.read_bytes()).hexdigest()!=metadata['sha256']:
-            temporary=archive.with_suffix('.tmp')
-            try:
-                with urllib.request.urlopen(metadata['url']) as source,temporary.open('wb') as output:shutil.copyfileobj(source,output)
-                if hashlib.sha256(temporary.read_bytes()).hexdigest()!=metadata['sha256']:raise ValueError('Python runtime download identity differs')
-                temporary.replace(archive)
-            finally:
-                if temporary.exists():temporary.unlink()
-        with zipfile.ZipFile(archive) as zipped:
-            for entry in zipped.infolist():
-                path=Path(entry.filename)
-                if path.is_absolute() or '..' in path.parts:raise ValueError('External runtime member')
-            zipped.extractall(runtime)
-            staged.extend(runtime/entry.filename for entry in zipped.infolist() if not entry.is_dir())
+        sys.path.insert(0,str(ROOT/'external/shared-cores/recomp-platform-core'))
+        from recomp_toolchain import extract_pinned, fetch_pinned
+        fetch_pinned(metadata['url'], metadata['sha256'], archive)
+        with tempfile.TemporaryDirectory(dir=cache) as tmp:
+            unpacked=extract_pinned(archive,metadata['sha256'],Path(tmp)/'runtime',
+                                    required=['python.exe','python312.zip','LICENSE.txt'])
+            for source in sorted(unpacked.rglob('*')):
+                if not source.is_file():continue
+                target=runtime/source.relative_to(unpacked)
+                if not target.resolve().is_relative_to(runtime.resolve()) or target.is_symlink():
+                    raise ValueError('External runtime member')
+                target.parent.mkdir(parents=True,exist_ok=True)
+                shutil.copy2(source,target)
+                staged.append(target)
         # Keep isolation and no site imports, while permitting the owned readers.
         (runtime/'python312._pth').write_text('python312.zip\n.\n../readers\n',encoding='utf-8')
         staged.append(runtime/'python312._pth')
