@@ -7,13 +7,16 @@ import argparse
 import hashlib
 import json
 import os
+import sys
 from pathlib import Path
 import re
 import shutil
 import subprocess
-import zipfile
 
 import title
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "external/shared-cores/recomp-platform-core"))
+from recomp_archive import write_zip
 from windows_notices import stage_notices
 
 
@@ -174,16 +177,9 @@ def package(args):
         print(json.dumps(dict(review_directory=str(root), executable_sha256=record['executable_sha256'])))
         return
     archive = root.with_suffix('.zip')
-    with zipfile.ZipFile(archive, 'x', compression=zipfile.ZIP_DEFLATED, compresslevel=1) as output:
-        for path in sorted(root.rglob('*')):
-            if path.is_file():
-                output.write(path, (Path(root.name) / path.relative_to(root)).as_posix())
-    with zipfile.ZipFile(archive) as output:
-        if output.testzip() is not None:
-            raise ValueError('Release archive is damaged')
-        for name, expected in files.items():
-            if hashlib.sha256(output.read(root.name + '/' + name)).hexdigest() != expected:
-                raise ValueError('Archived file differs: ' + name)
+    write_zip(root, archive, prefix=root.name, level=1,
+              files=[p.relative_to(root) for p in sorted(root.rglob('*')) if p.is_file()],
+              hashes={**files, 'build.json': digest(root / 'build.json')})
     print(json.dumps(dict(archive=str(archive), sha256=digest(archive))))
 
 
