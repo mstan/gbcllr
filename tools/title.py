@@ -84,7 +84,6 @@ def build(args):
     build_dir.mkdir(parents=True, exist_ok=True)
     cmake = executable('cmake', 'cmake.exe')
     argv = [cmake, '-G', 'Ninja', '-S', ENGINE, '-B', build_dir,
-            '-DCMAKE_MAKE_PROGRAM=' + executable('ninja', 'ninja.exe'),
             '-DPython3_EXECUTABLE=' + sys.executable,
             '-DBUILD_TESTING=OFF', '-DGBCLLR_SDL=ON', '-DGBCLLR_RECOMP_UI=ON',
             '-DGBCLLR_TITLE_MANIFEST=' + str(manifest),
@@ -108,8 +107,10 @@ def build(args):
         if not getattr(args, 'review_costs', False):
             raise ValueError('Cable measurement definitions require --review-costs')
         argv.append('-D' + definition)
-    if os.name == 'nt':
-        argv += cmake_compilers(cc='gcc.exe', cxx='g++.exe', build=build_dir)
+    windows = os.name == 'nt'
+    argv += cmake_compilers(cc='gcc.exe' if windows else None,
+                            cxx='g++.exe' if windows else None,
+                            ninja='ninja.exe' if windows else 'ninja', build=build_dir)
     run(argv)
     run([cmake, '--build', build_dir, '--target', 'gbcllr-run', '--parallel', str(args.jobs)])
     record = dict(title=data['id'], quality=args.quality, purpose=purpose,
