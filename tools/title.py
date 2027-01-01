@@ -12,6 +12,9 @@ import shutil
 import subprocess
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "external/shared-cores/recomp-platform-core"))
+from recomp_toolchain import cmake_compilers
+
 from title_manifest import load_title
 
 ENGINE = Path(__file__).resolve().parents[1]
@@ -110,8 +113,7 @@ def build(args):
             raise ValueError('Cable measurement definitions require --review-costs')
         argv.append('-D' + definition)
     if os.name == 'nt':
-        argv += ['-DCMAKE_C_COMPILER=' + executable('gcc', 'gcc.exe'),
-                 '-DCMAKE_CXX_COMPILER=' + executable('g++', 'g++.exe')]
+        argv += cmake_compilers(cc='gcc.exe', cxx='g++.exe', build=build_dir)
     run(argv)
     run([cmake, '--build', build_dir, '--target', 'gbcllr-run', '--parallel', str(args.jobs)])
     record = dict(title=data['id'], quality=args.quality, purpose=purpose,
