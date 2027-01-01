@@ -1,9 +1,13 @@
 """Read title-owned metadata and generate build metadata, never game assets."""
 import argparse
 import json
+import sys
 from pathlib import Path
 import re
 import hashlib
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "external/shared-cores/recomp-platform-core"))
+from recomp_project import read_manifest
 
 from native_data_registry import KINDS as NATIVE_DATA, inputs as native_data_inputs
 
@@ -23,7 +27,7 @@ def mod_file(root,value):
 
 def load_title(path):
     path=Path(path).resolve()
-    data=json.loads(path.read_text(encoding='utf-8-sig'))
+    data=read_manifest(path, format='json')
     if data.get('format',1) not in (1,2):raise ValueError('Unsupported title manifest format')
     identity=data.get('id')
     if not isinstance(identity,str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]*',identity):
