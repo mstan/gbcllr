@@ -4,7 +4,6 @@ Default: build optimized source from default branches and create one release ZIP
 --review stages a candidate directory for owner review, without a release ZIP.
 """
 import argparse
-import hashlib
 import json
 import os
 import sys
@@ -15,13 +14,9 @@ import shutil
 import title
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "external/shared-cores/recomp-platform-core"))
-from recomp_archive import write_zip
+from recomp_archive import sha256 as digest, stage_payload, write_entries
 from recomp_windows import stage_import_closure
 from windows_notices import stage_notices
-
-
-def digest(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def mingw_dependencies(executable, destination):
@@ -164,9 +159,10 @@ def package(args):
         print(json.dumps(dict(review_directory=str(root), executable_sha256=record['executable_sha256'])))
         return
     archive = root.with_suffix('.zip')
-    write_zip(root, archive, prefix=root.name, level=1,
-              files=[p.relative_to(root) for p in sorted(root.rglob('*')) if p.is_file()],
-              hashes={**files, 'build.json': digest(root / 'build.json')})
+    hashes = {**files, 'build.json': digest(root / 'build.json')}
+    package_files = stage_payload(root, hashes=hashes, sources=record,
+                                  notices=[name for name in files if name.startswith('licenses/')])
+    write_entries(archive, package_files, prefix=root.name, level=1)
     print(json.dumps(dict(archive=str(archive), sha256=digest(archive))))
 
 
