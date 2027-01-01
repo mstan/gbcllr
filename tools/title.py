@@ -12,6 +12,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "external/shared-cores/recomp-platform-core"))
+from recomp_build import build_command, build_environment, configure_command, job_count
 from recomp_toolchain import cmake_compilers, executable as find_tool
 
 from title_manifest import load_title
@@ -83,7 +84,7 @@ def build(args):
     build_dir = args.build_dir.resolve()
     build_dir.mkdir(parents=True, exist_ok=True)
     cmake = executable('cmake', 'cmake.exe')
-    argv = [cmake, '-G', 'Ninja', '-S', ENGINE, '-B', build_dir,
+    argv = [
             '-DPython3_EXECUTABLE=' + sys.executable,
             '-DBUILD_TESTING=OFF', '-DGBCLLR_SDL=ON', '-DGBCLLR_RECOMP_UI=ON',
             '-DGBCLLR_TITLE_MANIFEST=' + str(manifest),
@@ -111,8 +112,10 @@ def build(args):
     argv += cmake_compilers(cc='gcc.exe' if windows else None,
                             cxx='g++.exe' if windows else None,
                             ninja='ninja.exe' if windows else 'ninja', build=build_dir)
-    run(argv)
-    run([cmake, '--build', build_dir, '--target', 'gbcllr-run', '--parallel', str(args.jobs)])
+    jobs = args.jobs if args.jobs is not None else min(8, job_count(default=3))
+    env = build_environment(jobs)
+    run(configure_command(cmake, ENGINE, build_dir, argv, env=env), env=env)
+    run(build_command(cmake, build_dir, 'gbcllr-run', jobs=jobs), env=env)
     record = dict(title=data['id'], quality=args.quality, purpose=purpose,
                   review_costs=getattr(args, 'review_costs', False),
                   execution=args.execution, engine=actual,
@@ -133,7 +136,7 @@ def arguments(parser):
     parser.add_argument('--review-costs', action='store_true', help='Bounded host costs; requires optimized --review packaging')
     parser.add_argument('--cmake-definition', action='append', default=[], help='Private cable cost comparisons: GBCLLR_CABLE_ACTIVE_HORIZONS=ON|OFF or GBCLLR_CABLE_BYTE_OPERATIONS=ON|OFF')
     parser.add_argument('--execution', choices=['HLE', 'LLE', 'QA_STOP_ON_MISS'], default='HLE')
-    parser.add_argument('--jobs', type=int, choices=range(1, 9), default=3)
+    parser.add_argument('--jobs', type=int, choices=range(1, 9))
     parser.add_argument('--allow-different-engine', action='store_true', help='Engine development and prepared reviews only')
 
 
