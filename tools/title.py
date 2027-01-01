@@ -8,12 +8,11 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "external/shared-cores/recomp-platform-core"))
-from recomp_toolchain import cmake_compilers
+from recomp_toolchain import cmake_compilers, executable as find_tool
 
 from title_manifest import load_title
 
@@ -41,10 +40,7 @@ def on_default(root):
 
 
 def executable(name, windows_name=None):
-    found = shutil.which(windows_name if os.name == 'nt' and windows_name else name)
-    if not found:
-        raise ValueError(f'Build tool is not installed: {name}')
-    return found
+    return str(find_tool(windows_name if os.name == 'nt' and windows_name else name))
 
 
 def cartridge_inputs(data, bindings):
